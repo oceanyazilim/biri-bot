@@ -95,8 +95,18 @@ function deletionWindow(seconds: number): string {
  * rules for both the moderator and the bot, and feeds every action into Guard
  * attributed to the moderator, so bot-proxied mass bans are still detected.
  */
+export type CaseRecorder = (input: {
+  guildId: string;
+  action: string;
+  targetId: string;
+  targetTag: string | null;
+  moderatorId: string;
+  reason: string | null;
+}) => Promise<{ caseNumber: number } | null>;
+
 export class ModerationService {
   private logSink: ((guildId: string, embed: EmbedBuilder, kind: ModerationLogKind) => void) | null = null;
+  private caseRecorder: CaseRecorder | null = null;
 
   constructor(
     private readonly processor: SecurityEventProcessor,
@@ -106,6 +116,17 @@ export class ModerationService {
 
   setLogSink(sink: (guildId: string, embed: EmbedBuilder, kind: ModerationLogKind) => void): void {
     this.logSink = sink;
+  }
+
+  /** Stores each completed action as a numbered moderation case. */
+  setCaseRecorder(recorder: CaseRecorder): void {
+    this.caseRecorder = recorder;
+  }
+
+  private async recordCase(input: Parameters<CaseRecorder>[0]): Promise<string> {
+    const recorded = await this.caseRecorder?.(input).catch(() => null);
+    return recorded ? `
+**Case:** #${recorded.caseNumber}` : '';
   }
 
   async execute(request: ModerationRequest): Promise<ModerationResult> {
@@ -192,6 +213,8 @@ export class ModerationService {
     ];
     if (action === 'BAN' && !target) lines.push('**Note:** The user was not in the server and was banned by ID.');
     if (deleteSeconds > 0) lines.push(`**Deleted messages:** ${deletionWindow(deleteSeconds)}`);
+    const caseLine = await this.recordCase({ guildId: guild.id, action, targetId, targetTag: user?.tag ?? null, moderatorId: moderator.id, reason: reasonText });
+    if (caseLine) lines.push(caseLine.trim());
     this.log(
       guild.id,
       brandEmbed(action === 'BAN' ? COLORS.critical : COLORS.warning)
@@ -202,7 +225,7 @@ export class ModerationService {
     );
     return {
       ok: true,
-      message: `${userMention(targetId)}${user ? ` \`${user.tag}\`` : ''} ${spec.past}.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`,
+      message: `${userMention(targetId)}${user ? ` \`${user.tag}\`` : ''} ${spec.past}.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}${caseLine}`,
     };
   }
 
@@ -237,10 +260,12 @@ export class ModerationService {
       `**Reason:** ${reasonText ?? 'Not specified'}`,
     ];
     if (ban?.reason) lines.push(`**Original ban reason:** ${clip(ban.reason, 300)}`);
+    const caseLine = await this.recordCase({ guildId: guild.id, action: 'UNBAN', targetId, targetTag: ban?.user.tag ?? null, moderatorId: moderator.id, reason: reasonText });
+    if (caseLine) lines.push(caseLine.trim());
     this.log(guild.id, brandEmbed(COLORS.success).setTitle('Ban Lifted').setDescription(lines.join('\n')), ban?.user ?? null, request.command);
     return {
       ok: true,
-      message: `The ban on ${userMention(targetId)}${ban ? ` \`${ban.user.tag}\`` : ''} was lifted.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`,
+      message: `The ban on ${userMention(targetId)}${ban ? ` \`${ban.user.tag}\`` : ''} was lifted.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}${caseLine}`,
     };
   }
 
@@ -305,7 +330,8 @@ export class ModerationService {
       })
       .catch(() => undefined);
 
-    const text = `**#${channel.name}** was reset → ${fresh.toString()}\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`;
+    const caseLine = await this.recordCase({ guildId: guild.id, action: 'NUKE', targetId: fresh.id, targetTag: `#${channel.name}`, moderatorId: moderator.id, reason: reasonText });
+    const text = `**#${channel.name}** was reset → ${fresh.toString()}\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}${caseLine}`;
     this.log(
       guild.id,
       brandEmbed(COLORS.critical)

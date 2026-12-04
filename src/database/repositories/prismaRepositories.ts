@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { withRetry } from '../../utils/async';
 import { isUniqueViolation } from '../../utils/discordErrors';
+import { createOceanRepositories } from './oceanRepositories';
 import type {
   CommandAuditRepository,
   CreateRoomInput,
@@ -396,6 +397,7 @@ class PrismaSuspectRepository implements SuspectRepository {
 
 export function createPrismaRepositories(prisma: PrismaClient): Repositories {
   return {
+    ...createOceanRepositories(prisma),
     guilds: new PrismaGuildRepository(prisma),
     tempVoice: new PrismaTempVoiceRepository(prisma),
     guard: new PrismaGuardRepository(prisma),

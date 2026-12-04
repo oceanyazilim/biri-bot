@@ -32,13 +32,13 @@ describe('/auto-setup', () => {
 
     expect(voiceResult).toMatchObject({ createdCategory: true, createdCreator: true });
     const creator = h.guild.channels.cache.get(voiceResult.config.creatorChannelId)!;
-    expect(creator).toMatchObject({ name: '➕・Oda Oluştur', type: ChannelType.GuildVoice, parentId: voiceResult.config.categoryId });
-    expect(h.guild.channels.cache.get(voiceResult.config.categoryId)?.name).toBe('🔊 BİRİ SES ODALARI');
+    expect(creator).toMatchObject({ name: '➕・Create Channel', type: ChannelType.GuildVoice, parentId: voiceResult.config.categoryId });
+    expect(h.guild.channels.cache.get(voiceResult.config.categoryId)?.name).toBe('╭──・🎙️ Voice Channel');
 
     expect(guardResult.logs.failed).toHaveLength(0);
-    expect(guardResult.logs.created).toHaveLength(10); // category + 9 channels
+    expect(guardResult.logs.created).toHaveLength(5); // staff category + 4 shared log channels
     expect(names(h)).toEqual(
-      expect.arrayContaining(['🛡️ BİRİ・GÜVENLİK', '🚨・biri-guard-log', '🔊・biri-ses-log', '⚙️・biri-sistem-log']),
+      expect.arrayContaining(['Staff', 'moderation-logs', 'server-logs', 'bot-logs', 'ticket-logs']),
     );
     expect(await h.config.get(h.guild.id)).toMatchObject({ enabled: true, mode: 'ACTIVE' });
   });

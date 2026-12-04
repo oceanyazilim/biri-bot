@@ -24,9 +24,11 @@ describe('log channel structure', () => {
   it('creates a protected category with all channels', async () => {
     const h = logHarness();
     const result = await h.service.ensureStructure(h.g, LOG_CHANNEL_KINDS);
-    expect(result.created).toHaveLength(LOG_CHANNEL_KINDS.length + 1);
+    // Kinds share four channels: server-logs, moderation-logs, bot-logs, ticket-logs.
+    expect(result.created).toHaveLength(5);
+    expect(new Set(h.guild.channels.cache.map((c) => c.name))).toEqual(new Set(['Staff', 'server-logs', 'moderation-logs', 'bot-logs', 'ticket-logs']));
     expect(result.failed).toHaveLength(0);
-    const category = h.guild.channels.cache.find((c) => c.name === '🛡️ BİRİ・GÜVENLİK')!;
+    const category = h.guild.channels.cache.find((c) => c.name === 'Staff')!;
     const everyone = category.permissionOverwrites.cache.get(h.guild.id)!;
     expect(everyone.deny.bitfield & PermissionFlagsBits.ViewChannel).toBe(PermissionFlagsBits.ViewChannel);
     expect(await h.service.getChannelId(h.guild.id, 'GUARD')).toBeTruthy();
@@ -74,7 +76,7 @@ describe('log channel structure', () => {
     const deletions = h.repos.guard.events.filter((e) => e.eventType === 'LOG_CHANNEL_DELETED');
     expect(deletions).toHaveLength(4);
     // 1 initial creation + at most 3 recoveries within the hour.
-    const guardChannels = h.guild.channels.create.mock.calls.filter((call) => (call[0] as { name: string }).name.includes('guard-log'));
+    const guardChannels = h.guild.channels.create.mock.calls.filter((call) => (call[0] as { name: string }).name === 'moderation-logs');
     expect(guardChannels).toHaveLength(4);
   });
 });
@@ -84,7 +86,7 @@ describe('LogDispatcher', () => {
     const channel = new FakeTextChannel(new FakeGuild(), { name: 'log' });
     const client = asDiscord<Client>({ channels: { cache: new Map([[channel.id, channel]]), fetch: async () => null } });
     const dispatcher = new LogDispatcher(client, { getChannelId: async () => channel.id }, createSilentLogger(), 1_000);
-    for (let i = 0; i < 60; i++) dispatcher.enqueue('g', 'GUARD', brandEmbed().setTitle(`olay ${i}`));
+    for (let i = 0; i < 60; i++) dispatcher.enqueue('g', 'GUARD', brandEmbed().setTitle(`event ${i}`));
     for (let i = 0; i < 6; i++) await dispatcher.flush();
     const sizes = channel.send.mock.calls.map((call) => ((call as unknown[])[0] as { embeds: unknown[] }).embeds.length);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(10);
@@ -96,12 +98,12 @@ describe('LogDispatcher', () => {
 describe('[18] guard setup diagnostics', () => {
   it('warns about missing permissions and roles above the bot', async () => {
     const guild = new FakeGuild({ botPermissions: PermissionFlagsBits.ManageChannels });
-    guild.addRole({ name: 'Kurucu', position: 80, permissions: PermissionFlagsBits.Administrator });
+    guild.addRole({ name: 'Founder', position: 80, permissions: PermissionFlagsBits.Administrator });
     const h = await createGuardHarness({ guild });
     const warnings = h.guard.diagnose(h.discordGuild);
-    expect(warnings.join('\n')).toContain('Denetim Kaydını Görüntüle');
-    expect(warnings.join('\n')).toContain('Rolleri Yönet');
-    expect(warnings.join('\n')).toContain('yetkili rol var');
+    expect(warnings.join('\n')).toContain('View Audit Log');
+    expect(warnings.join('\n')).toContain('Manage Roles');
+    expect(warnings.join('\n')).toContain('privileged role(s)');
   });
 
   it('setup enables Guard, keeps the mode and creates all log channels', async () => {

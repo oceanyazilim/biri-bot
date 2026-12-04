@@ -23,6 +23,18 @@ import type { CooldownService } from '../services/CooldownService';
 import type { HealthService } from '../services/HealthService';
 import type { SelfActionRegistry } from '../services/SelfActionRegistry';
 import type { ComponentHandler, SlashCommand } from '../types/command';
+import type { AutoModService } from '../modules/automod/AutoModService';
+import type { BoostService } from '../modules/boosts/BoostService';
+import type { CaseService } from '../modules/cases/CaseService';
+import type { GiveawayService } from '../modules/giveaways/GiveawayService';
+import type { PlaylistService } from '../modules/playlists/PlaylistService';
+import type { RulesService } from '../modules/rules/RulesService';
+import type { ResourceService, SettingsService } from '../modules/settings/SettingsService';
+import type { SetupService } from '../modules/setup/SetupService';
+import type { StatisticsService } from '../modules/statistics/StatisticsService';
+import type { TicketService } from '../modules/tickets/TicketService';
+import type { WelcomeService } from '../modules/welcome/WelcomeService';
+import type { AccessService } from './permissions/access';
 import type { Logger } from '../utils/logger';
 
 /** Dependency container shared by commands, components and event handlers. */
@@ -57,6 +69,20 @@ export interface App {
 
   moderation: ModerationService;
   yargi: YargiService;
+  cases: CaseService;
+
+  settings: SettingsService;
+  resources: ResourceService;
+  access: AccessService;
+  setup: SetupService;
+  tickets: TicketService;
+  rules: RulesService;
+  welcome: WelcomeService;
+  statistics: StatisticsService;
+  boosts: BoostService;
+  giveaways: GiveawayService;
+  playlists: PlaylistService;
+  automod: AutoModService;
 
   commands: Map<string, SlashCommand>;
   components: Map<string, ComponentHandler>;

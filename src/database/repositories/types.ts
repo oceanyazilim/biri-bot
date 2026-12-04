@@ -213,7 +213,9 @@ export interface SuspectRepository {
   list(guildId: string): Promise<SuspectRecord[]>;
 }
 
-export interface Repositories {
+import type { OceanRepositories } from './oceanTypes';
+
+export interface Repositories extends OceanRepositories {
   guilds: GuildRepository;
   tempVoice: TempVoiceRepository;
   guard: GuardRepository;

@@ -98,6 +98,7 @@ export class TempVoiceService {
   /** Limits the chat warning for repeated join attempts; the disconnect itself always happens. */
   private readonly intruderWarnings = new BoundedTtlMap<string, true>(5_000, INTRUDER_WARNING_COOLDOWN_MS);
   private logSink: VoiceLogSink | null = null;
+  private nameTemplate: (guildId: string) => Promise<string | undefined> = async () => undefined;
 
   constructor(
     private readonly repo: TempVoiceRepository,
@@ -107,6 +108,31 @@ export class TempVoiceService {
   ) {
     this.creationSlots = new KeyedSemaphore(options.creationConcurrency);
     this.timers = new TimerRegistry((key, error) => this.logger.error({ err: error, key }, 'Temp voice timer failed'));
+  }
+
+  /** Per-guild room name template (`{username}'s Channel` by default). */
+  setNameTemplateResolver(resolver: (guildId: string) => Promise<string | undefined>): void {
+    this.nameTemplate = resolver;
+  }
+
+  /** Updates timing/limit settings without touching channels (used by /settings). */
+  async updateSettings(
+    guildId: string,
+    patch: Partial<Pick<TempVoiceConfig, 'emptyDeleteDelaySec' | 'ownerGraceSec' | 'maxRoomsPerMember' | 'defaultUserLimit'>>,
+  ): Promise<TempVoiceConfig | null> {
+    const current = await this.repo.getConfig(guildId);
+    if (!current) return null;
+    const config = await this.repo.upsertConfig(guildId, {
+      categoryId: current.categoryId,
+      creatorChannelId: current.creatorChannelId,
+      emptyDeleteDelaySec: patch.emptyDeleteDelaySec ?? current.emptyDeleteDelaySec,
+      ownerGraceSec: patch.ownerGraceSec ?? current.ownerGraceSec,
+      maxRoomsPerMember: patch.maxRoomsPerMember ?? current.maxRoomsPerMember,
+      defaultUserLimit: patch.defaultUserLimit ?? current.defaultUserLimit,
+    });
+    if (!current.enabled) await this.repo.setConfigEnabled(guildId, false);
+    this.configs.set(guildId, current.enabled ? config : { ...config, enabled: false });
+    return config;
   }
 
   setLogSink(sink: VoiceLogSink): void {
@@ -498,7 +524,7 @@ export class TempVoiceService {
         }
 
         const category = this.categoryFor(guild, config);
-        const name = buildRoomName(member.displayName);
+        const name = buildRoomName(member.displayName, (await this.nameTemplate(guild.id).catch(() => undefined)) ?? undefined);
         const permissionState: RoomPermissionState = {
           everyoneRoleId: guild.roles.everyone.id,
           botId: guild.members.me?.id ?? guild.client.user.id,

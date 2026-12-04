@@ -1,3 +1,4 @@
+import { createMemoryOceanRepositories } from './memoryOceanRepositories';
 import type {
   CommandAuditRepository,
   CreateRoomInput,
@@ -370,7 +371,7 @@ export class MemorySuspectRepository implements SuspectRepository {
   }
 }
 
-export function createMemoryRepositories(): Repositories & {
+export function createMemoryRepositories(): Repositories & ReturnType<typeof createMemoryOceanRepositories> & {
   tempVoice: MemoryTempVoiceRepository;
   guard: MemoryGuardRepository;
   logChannels: MemoryLogChannelRepository;
@@ -380,6 +381,7 @@ export function createMemoryRepositories(): Repositories & {
   const guilds: GuildRepository = { ensure: async () => undefined, markLeft: async () => undefined };
   const commandAudit: CommandAuditRepository = { record: async () => undefined };
   return {
+    ...createMemoryOceanRepositories(),
     guilds,
     tempVoice: new MemoryTempVoiceRepository(),
     guard: new MemoryGuardRepository(),
