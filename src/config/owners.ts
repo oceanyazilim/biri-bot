@@ -1,11 +1,9 @@
 /**
- * Biri's owners. They are outside every sanction Biri applies: locked-room
- * enforcement, room kick/block, server ban/kick (including `.yargi` re-bans)
- * and Guard's automatic role stripping.
+ * Ocean's operators (BOT_OWNER_IDS). They are outside every sanction Ocean
+ * applies: locked-room enforcement, room kick/block, server ban/kick (including
+ * permaban re-bans) and Auto Guard's automatic role stripping.
  */
-export const DEFAULT_BOT_OWNER_IDS: readonly string[] = ['887788724988026890'];
-
-let owners: ReadonlySet<string> = new Set(DEFAULT_BOT_OWNER_IDS);
+let owners: ReadonlySet<string> = new Set();
 
 export function setBotOwners(ids: readonly string[]): void {
   owners = new Set(ids);

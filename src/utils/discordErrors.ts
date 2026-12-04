@@ -34,8 +34,8 @@ export function isPermanentDiscordError(error: unknown): boolean {
 }
 
 export function describeError(error: unknown): string {
-  if (isMissingPermissions(error)) return 'Botun yetkisi yetersiz';
-  if (isUnknownResource(error)) return 'Hedef artık mevcut değil';
+  if (isMissingPermissions(error)) return 'Ocean is missing the required permissions';
+  if (isUnknownResource(error)) return 'The target no longer exists';
   if (error instanceof Error) return error.message;
   return String(error);
 }

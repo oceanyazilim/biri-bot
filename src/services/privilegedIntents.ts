@@ -7,7 +7,10 @@ export interface PrivilegedIntents {
   guildMembers: boolean;
 }
 
-type IntentEnv = Pick<Env, 'ENABLE_PREFIX_COMMANDS' | 'ENABLE_MESSAGE_LOGS' | 'ENABLE_GUILD_MEMBERS_INTENT'> & { ENABLE_MEDIA_CLEANUP?: boolean };
+type IntentEnv = Pick<Env, 'ENABLE_PREFIX_COMMANDS' | 'ENABLE_MESSAGE_LOGS' | 'ENABLE_GUILD_MEMBERS_INTENT'> & {
+  ENABLE_MEDIA_CLEANUP?: boolean;
+  ENABLE_MESSAGE_CONTENT?: boolean;
+};
 
 /** Reads the intent switches from the application flags. Null when Discord could not be asked. */
 export async function fetchPrivilegedIntents(token: string, fetchImpl: typeof fetch = fetch): Promise<PrivilegedIntents | null> {
@@ -32,21 +35,27 @@ export async function fetchPrivilegedIntents(token: string, fetchImpl: typeof fe
 /**
  * Turns off features whose intent is not enabled in the Developer Portal, so
  * Discord does not refuse the whole connection (close code 4014). Returns the
- * adjusted settings and a Turkish warning for each feature that was turned off.
+ * adjusted settings and a warning for each feature that was turned off.
  */
 export function fitToPrivilegedIntents<T extends IntentEnv>(env: T, available: PrivilegedIntents): { env: T; warnings: string[] } {
   const next = { ...env };
   const warnings: string[] = [];
   const where = 'Developer Portal → Bot → Privileged Gateway Intents';
-  if (!available.messageContent && (env.ENABLE_PREFIX_COMMANDS || env.ENABLE_MESSAGE_LOGS || env.ENABLE_MEDIA_CLEANUP)) {
+  const needsContent = env.ENABLE_PREFIX_COMMANDS || env.ENABLE_MESSAGE_LOGS || env.ENABLE_MEDIA_CLEANUP || env.ENABLE_MESSAGE_CONTENT;
+  if (!available.messageContent && needsContent) {
     next.ENABLE_PREFIX_COMMANDS = false;
     next.ENABLE_MESSAGE_LOGS = false;
     if (env.ENABLE_MEDIA_CLEANUP !== undefined) next.ENABLE_MEDIA_CLEANUP = false;
-    warnings.push(`"Message Content Intent" kapalı: .yargi / .unyargı / .sese-cek, sohbet medya temizliği ve mesaj logları devre dışı. Açmak için: ${where}.`);
+    if (env.ENABLE_MESSAGE_CONTENT !== undefined) next.ENABLE_MESSAGE_CONTENT = false;
+    warnings.push(
+      `"Message Content Intent" is disabled: prefix commands, ticket transcript content, demo link detection, Auto Guard message protection, media cleanup and message logs are turned off. Enable it in ${where}.`,
+    );
   }
   if (!available.guildMembers && env.ENABLE_GUILD_MEMBERS_INTENT) {
     next.ENABLE_GUILD_MEMBERS_INTENT = false;
-    warnings.push(`"Server Members Intent" kapalı: üye katılma/ayrılma logları devre dışı. Açmak için: ${where}.`);
+    warnings.push(
+      `"Server Members Intent" is disabled: welcome messages, live statistics, boost notices, auto roles and join-raid protection are turned off. Enable it in ${where}.`,
+    );
   }
   return { env: next, warnings };
 }

@@ -4,15 +4,16 @@ import { moderationCommandBuilder, runModeration } from './shared';
 
 const command: SlashCommand = {
   category: 'moderation',
-  data: moderationCommandBuilder('kick', 'Bir üyeyi sunucudan atar', PermissionFlagsBits.KickMembers)
-    .addUserOption((option) => option.setName('kullanici').setDescription('Atılacak üye').setRequired(true))
-    .addStringOption((option) => option.setName('sebep').setDescription('Atma sebebi').setMaxLength(400)),
+  audience: 'moderator',
+  data: moderationCommandBuilder('kick', 'Remove a member from the server', PermissionFlagsBits.KickMembers)
+    .addUserOption((option) => option.setName('user').setDescription('Member to kick').setRequired(true))
+    .addStringOption((option) => option.setName('reason').setDescription('Reason for the kick').setMaxLength(400)),
   async execute(interaction, app) {
     await runModeration(
       interaction,
       app,
-      { action: 'KICK', command: '/kick', targetId: interaction.options.getUser('kullanici', true).id, reason: interaction.options.getString('sebep') },
-      '👢 Atıldı',
+      { action: 'KICK', command: '/kick', targetId: interaction.options.getUser('user', true).id, reason: interaction.options.getString('reason') },
+      'Member Kicked',
     );
   },
 };

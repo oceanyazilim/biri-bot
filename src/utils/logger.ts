@@ -4,13 +4,13 @@ export type { Logger };
 
 export function createLogger(level: string, pretty: boolean): Logger {
   return pino({
-    name: 'biri',
+    name: 'ocean',
     level,
     base: undefined,
     timestamp: pino.stdTimeFunctions.isoTime,
     redact: {
       paths: ['token', '*.token', 'DISCORD_TOKEN', 'DATABASE_URL', '*.DATABASE_URL'],
-      censor: '[gizli]',
+      censor: '[redacted]',
     },
     ...(pretty
       ? {

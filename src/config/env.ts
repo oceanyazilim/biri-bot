@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
-const snowflake = z.string().regex(/^\d{17,20}$/, 'Geçerli bir Discord ID olmalı');
+const snowflake = z.string().regex(/^\d{17,20}$/, 'Must be a valid Discord ID');
 
 const optionalSnowflake = z
   .string()
@@ -9,97 +9,87 @@ const optionalSnowflake = z
   .transform((value) => (value && value.trim().length > 0 ? value.trim() : undefined))
   .pipe(snowflake.optional());
 
-const booleanFlag = z
-  .enum(['true', 'false', '1', '0', 'yes', 'no'])
-  .default('false')
-  .transform((value) => value === 'true' || value === '1' || value === 'yes');
+const flag = (fallback: 'true' | 'false') =>
+  z
+    .enum(['true', 'false', '1', '0', 'yes', 'no'])
+    .default(fallback)
+    .transform((value) => value === 'true' || value === '1' || value === 'yes');
+
+const idList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0),
+  )
+  .pipe(z.array(snowflake));
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
-  DISCORD_TOKEN: z.string().min(50, 'DISCORD_TOKEN eksik veya geçersiz'),
+  DISCORD_TOKEN: z.string().min(50, 'DISCORD_TOKEN is missing or invalid'),
   DISCORD_CLIENT_ID: snowflake,
   /** When set, slash commands are deployed to this guild only (instant updates while developing). */
   DEV_GUILD_ID: optionalSnowflake,
 
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL eksik'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is missing'),
 
   /** Registers slash commands on every startup (bulk overwrite, idempotent). */
-  AUTO_DEPLOY_COMMANDS: z
-    .enum(['true', 'false', '1', '0', 'yes', 'no'])
-    .default('true')
-    .transform((value) => value === 'true' || value === '1' || value === 'yes'),
+  AUTO_DEPLOY_COMMANDS: flag('true'),
 
   /**
-   * `.yargi` / `.unyargı` prefix commands, on by default. They need the privileged
-   * Message Content intent; when Discord refuses it, Biri starts without them.
+   * Prefix commands (`.permaban`, `.suspect`, `.pull` …). They need the privileged
+   * Message Content intent; when Discord refuses it, Ocean starts without them.
    */
-  ENABLE_PREFIX_COMMANDS: z
-    .enum(['true', 'false', '1', '0', 'yes', 'no'])
-    .default('true')
-    .transform((value) => value === 'true' || value === '1' || value === 'yes'),
+  ENABLE_PREFIX_COMMANDS: flag('true'),
+  /** Comma-separated user IDs allowed to use `.permaban` / `.unpermaban`. Empty = nobody. */
+  PERMABAN_ALLOWED_USER_IDS: idList,
   /**
-   * Comma-separated user ids allowed to use `.yargi` / `.unyargı`. Everyone else is
-   * told they have not been granted it. Empty = nobody. Slash commands are unaffected.
+   * Comma-separated IDs of Ocean's operators. They are exempt from every sanction:
+   * locked rooms, room kick/block, ban/kick/permaban and Auto Guard role stripping.
    */
-  YARGI_ALLOWED_USER_IDS: z
-    .string()
-    .default('736930531534700634,887788724988026890,399295370921902080')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0),
-    )
-    .pipe(z.array(snowflake)),
-  /**
-   * Comma-separated ids of Biri's owners. They are exempt from every sanction:
-   * locked rooms, room kick/block, ban/kick/.yargi and Guard role stripping.
-   */
-  BOT_OWNER_IDS: z
-    .string()
-    .default('887788724988026890')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0),
-    )
-    .pipe(z.array(snowflake)),
+  BOT_OWNER_IDS: idList,
   /** Must not be `/`, which Discord reserves for slash commands. */
   PREFIX: z
     .string()
     .trim()
     .min(1)
     .max(5)
-    .refine((value) => !value.startsWith('/') && !/\s/.test(value), "PREFIX '/' ile başlayamaz ve boşluk içeremez")
+    .refine((value) => !value.startsWith('/') && !/\s/.test(value), "PREFIX cannot start with '/' or contain spaces")
     .default('.'),
   /**
-   * Deletes images, GIFs, files and links posted by users on the suspect list (`.şüpheli`)
-   * from the chat channel MEDIA_CLEANUP_DELAY_SEC after they were posted. Needs the Message Content intent, like prefix commands.
+   * Deletes images, GIFs, files and links posted by users on the suspect list (`.suspect`)
+   * MEDIA_CLEANUP_DELAY_SEC after they were posted. Needs the Message Content intent.
    */
-  ENABLE_MEDIA_CLEANUP: z
-    .enum(['true', 'false', '1', '0', 'yes', 'no'])
-    .default('true')
-    .transform((value) => value === 'true' || value === '1' || value === 'yes'),
-  /** Comma-separated channel ids. Empty = every text channel named like "chat" / "sohbet". */
-  MEDIA_CLEANUP_CHANNEL_IDS: z
-    .string()
-    .default('')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0),
-    )
-    .pipe(z.array(snowflake)),
+  ENABLE_MEDIA_CLEANUP: flag('true'),
+  /** Comma-separated channel IDs. Empty = text channels named like "general" / "chat". */
+  MEDIA_CLEANUP_CHANNEL_IDS: idList,
   MEDIA_CLEANUP_DELAY_SEC: z.coerce.number().int().min(5).max(3600).default(60),
   /** Logs deleted/edited messages. Requires the privileged Message Content intent. */
-  ENABLE_MESSAGE_LOGS: booleanFlag,
+  ENABLE_MESSAGE_LOGS: flag('false'),
+  /**
+   * Reads message content for ticket transcripts, demo link detection and Auto Guard
+   * message protection. Requires the privileged Message Content intent.
+   */
+  ENABLE_MESSAGE_CONTENT: flag('true'),
 
-  /** Enables the privileged Server Members intent (member join/leave logs, kick fallback attribution). */
-  ENABLE_GUILD_MEMBERS_INTENT: booleanFlag,
+  /**
+   * The privileged Server Members intent: welcome messages, live statistics, boost
+   * notices, auto roles and join-raid protection depend on it.
+   */
+  ENABLE_GUILD_MEMBERS_INTENT: flag('true'),
+
+  /** Monochrome by default; `true` applies the success/error/warning palette to status embeds. */
+  OCEAN_SEMANTIC_COLORS: flag('false'),
+  /** HTTPS URL of the official Ocean logo used in embed author/footer/thumbnail fields. */
+  OCEAN_LOGO_URL: z
+    .string()
+    .optional()
+    .transform((value) => (value && value.trim() ? value.trim() : undefined))
+    .pipe(z.string().url().startsWith('https://').optional()),
 
   /** Port for the HTTP health endpoint. 0 disables it. */
   HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(0),
@@ -117,13 +107,20 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+/** Variables renamed during the Biri → Ocean migration. The old name is still read when the new one is absent. */
+const RENAMED_VARIABLES: Record<string, string> = {
+  YARGI_ALLOWED_USER_IDS: 'PERMABAN_ALLOWED_USER_IDS',
+};
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = envSchema.safeParse(source);
+  const input: NodeJS.ProcessEnv = { ...source };
+  for (const [legacy, current] of Object.entries(RENAMED_VARIABLES)) {
+    if (input[current] === undefined && input[legacy] !== undefined) input[current] = input[legacy];
+  }
+  const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
-    const issues = parsed.error.issues
-      .map((issue) => `  • ${issue.path.join('.') || '(kök)'}: ${issue.message}`)
-      .join('\n');
-    throw new Error(`Ortam değişkenleri geçersiz:\n${issues}\n.env.example dosyasına bakın.`);
+    const issues = parsed.error.issues.map((issue) => `  • ${issue.path.join('.') || '(root)'}: ${issue.message}`).join('\n');
+    throw new Error(`Invalid environment variables:\n${issues}\nSee .env.example.`);
   }
   return parsed.data;
 }

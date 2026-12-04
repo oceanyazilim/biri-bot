@@ -4,23 +4,24 @@ import { moderationCommandBuilder, runModeration } from './shared';
 import { forgetBans } from './unban';
 
 const DELETE_CHOICES = [
-  { name: 'Mesajları silme', value: 0 },
-  { name: 'Son 1 saat', value: 60 * 60 },
-  { name: 'Son 6 saat', value: 6 * 60 * 60 },
-  { name: 'Son 24 saat', value: 24 * 60 * 60 },
-  { name: 'Son 3 gün', value: 3 * 24 * 60 * 60 },
-  { name: 'Son 7 gün', value: 7 * 24 * 60 * 60 },
+  { name: 'Do not delete messages', value: 0 },
+  { name: 'Last hour', value: 60 * 60 },
+  { name: 'Last 6 hours', value: 6 * 60 * 60 },
+  { name: 'Last 24 hours', value: 24 * 60 * 60 },
+  { name: 'Last 3 days', value: 3 * 24 * 60 * 60 },
+  { name: 'Last 7 days', value: 7 * 24 * 60 * 60 },
 ];
 
 const command: SlashCommand = {
   category: 'moderation',
-  data: moderationCommandBuilder('ban', 'Bir kullanıcıyı sunucudan yasaklar', PermissionFlagsBits.BanMembers)
-    .addUserOption((option) => option.setName('kullanici').setDescription('Yasaklanacak kullanıcı (sunucuda olmasa da ID ile seçilebilir)').setRequired(true))
-    .addStringOption((option) => option.setName('sebep').setDescription('Yasaklama sebebi').setMaxLength(400))
+  audience: 'moderator',
+  data: moderationCommandBuilder('ban', 'Ban a user from the server', PermissionFlagsBits.BanMembers)
+    .addUserOption((option) => option.setName('user').setDescription('User to ban (can be selected by ID even if not in the server)').setRequired(true))
+    .addStringOption((option) => option.setName('reason').setDescription('Reason for the ban').setMaxLength(400))
     .addIntegerOption((option) =>
       option
-        .setName('mesaj-sil')
-        .setDescription('Kullanıcının son mesajları da silinsin mi?')
+        .setName('delete-messages')
+        .setDescription("Also delete the user's recent messages")
         .addChoices(...DELETE_CHOICES),
     ),
   async execute(interaction, app) {
@@ -31,11 +32,11 @@ const command: SlashCommand = {
       {
         action: 'BAN',
         command: '/ban',
-        targetId: interaction.options.getUser('kullanici', true).id,
-        reason: interaction.options.getString('sebep'),
-        deleteMessageSeconds: interaction.options.getInteger('mesaj-sil') ?? 0,
+        targetId: interaction.options.getUser('user', true).id,
+        reason: interaction.options.getString('reason'),
+        deleteMessageSeconds: interaction.options.getInteger('delete-messages') ?? 0,
       },
-      '🔨 Yasaklandı',
+      'User Banned',
     );
   },
 };

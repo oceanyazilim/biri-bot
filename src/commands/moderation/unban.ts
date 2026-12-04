@@ -30,10 +30,10 @@ function bansOf(guild: Guild): Promise<BanEntry[]> {
 
 /** Suggests banned users matching what the moderator typed (name, tag, reason or id). */
 export async function suggestBans(interaction: AutocompleteInteraction<'cached'>): Promise<void> {
-  const query = interaction.options.getFocused().toLocaleLowerCase('tr-TR');
+  const query = interaction.options.getFocused().toLowerCase();
   const bans = await bansOf(interaction.guild);
   const matches = bans
-    .filter((ban) => !query || ban.id.includes(query) || ban.label.toLocaleLowerCase('tr-TR').includes(query))
+    .filter((ban) => !query || ban.id.includes(query) || ban.label.toLowerCase().includes(query))
     .slice(0, 25)
     .map((ban) => ({ name: `${ban.label} (${ban.id})`.slice(0, 100), value: ban.id }));
   await interaction.respond(matches);
@@ -41,25 +41,27 @@ export async function suggestBans(interaction: AutocompleteInteraction<'cached'>
 
 const command: SlashCommand = {
   category: 'moderation',
-  data: moderationCommandBuilder('unban', 'Bir kullanıcının yasağını kaldırır', PermissionFlagsBits.BanMembers)
+  audience: 'moderator',
+  data: moderationCommandBuilder('unban', 'Lift a ban', PermissionFlagsBits.BanMembers)
     .addStringOption((option) =>
-      option.setName('kullanici').setDescription('Yasaklı kullanıcı (yazmaya başlayın, liste açılır) veya ID').setRequired(true).setAutocomplete(true),
+      option.setName('user').setDescription('Banned user (start typing to search) or user ID').setRequired(true).setAutocomplete(true),
     )
-    .addStringOption((option) => option.setName('sebep').setDescription('Yasağı kaldırma sebebi').setMaxLength(400)),
+    .addStringOption((option) => option.setName('reason').setDescription('Reason for lifting the ban').setMaxLength(400)),
   async execute(interaction, app) {
-    const raw = interaction.options.getString('kullanici', true).trim();
+    const raw = interaction.options.getString('user', true).trim();
     const id = /^<@!?(\d{17,20})>$/.exec(raw)?.[1] ?? /^(\d{17,20})$/.exec(raw)?.[1];
-    if (!id) return replyError(interaction, 'Listeden bir kullanıcı seçin veya geçerli bir kullanıcı ID’si yazın.');
-    const judged = await app.yargi.find(interaction.guildId, id);
-    if (judged) {
+    if (!id) return replyError(interaction, 'Pick a user from the list or enter a valid user ID.');
+    const permabanned = await app.yargi.find(interaction.guildId, id);
+    if (permabanned) {
       return replyError(
         interaction,
-        `⚖️ ${`<@${id}>`} yargılı bir kullanıcı; yasağı \`/unban\` ile kaldırılamaz, kaldırılsa bile Biri tekrar yasaklar.\n` +
-          'Yargıyı yalnızca yetkili kişiler **`.unyargı`** komutuyla kaldırabilir.',
+        `<@${id}> is permanently banned. The ban cannot be lifted with \`/unban\`; Ocean would ban them again.
+` +
+          'Only authorized operators can lift it with the **`.unpermaban`** command.',
       );
     }
     forgetBans(interaction.guildId);
-    await runModeration(interaction, app, { action: 'UNBAN', command: '/unban', targetId: id, reason: interaction.options.getString('sebep') }, '✅ Yasak Kaldırıldı');
+    await runModeration(interaction, app, { action: 'UNBAN', command: '/unban', targetId: id, reason: interaction.options.getString('reason') }, 'Ban Lifted');
   },
   autocomplete: suggestBans,
 };
