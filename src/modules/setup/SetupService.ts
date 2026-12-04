@@ -222,7 +222,8 @@ export class SetupService {
   private async ensureRoles(ctx: RunContext): Promise<void> {
     const { guild, mode, settings } = ctx;
     await guild.roles.fetch().catch(() => undefined);
-    // Created in reverse so the most privileged role ends up highest.
+    // Discord creates each new role directly above @everyone, so creating the most
+    // privileged role first leaves it highest once the others are added below it.
     const pending: Array<(typeof LAYOUT_ROLES)[number]> = [];
     for (const spec of LAYOUT_ROLES) {
       const stored = await this.resources.id(guild.id, roleKey(spec.role));
@@ -246,7 +247,7 @@ export class SetupService {
 
     const me = guild.members.me;
     const botPermissions = me?.permissions.bitfield ?? 0n;
-    for (const spec of [...pending].reverse()) {
+    for (const spec of pending) {
       const name = layoutName(roleKey(spec.role), spec.name, settings.layout);
       if (mode === 'preview') {
         ctx.report.planned.push(`Create role @${name}`);

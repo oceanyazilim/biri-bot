@@ -1,7 +1,7 @@
 {
-  "name": "biri",
-  "version": "1.0.0",
-  "description": "Biri — Gelişmiş Discord geçici ses odası ve Auto Guard (anti-nuke) botu",
+  "name": "ocean",
+  "version": "2.0.0",
+  "description": "Ocean — Discord management bot for record labels: native demo tickets, A&R review, server setup, moderation, Auto Guard and community tools",
   "private": true,
   "main": "dist/index.js",
   "license": "UNLICENSED",
@@ -23,7 +23,8 @@
     "db:sqlite": "node scripts/sqlite.mjs",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test && npm run build",
+    "test:integration": "node scripts/integration-db.mjs && vitest run tests/integration"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

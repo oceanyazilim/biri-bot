@@ -2,6 +2,7 @@ import {
   ApplicationCommandOptionType,
   InteractionContextType,
   MessageFlags,
+  PermissionFlagsBits,
   SlashCommandBuilder,
   type APIApplicationCommandOption,
 } from 'discord.js';
@@ -61,7 +62,7 @@ export async function helpSections(app: App, member: Parameters<App['access']['c
       continue;
     }
     if (command.data.name === 'voice') {
-      add('voice', lines(command, (sub) => sub !== 'hub' || member.permissions.has('ManageGuild')));
+      add('voice', lines(command, (sub) => sub !== 'hub' || member.permissions.has(PermissionFlagsBits.ManageGuild)));
       continue;
     }
     if (!(await app.access.canUse(member, command.audience))) continue;

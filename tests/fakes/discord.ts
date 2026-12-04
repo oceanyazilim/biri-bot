@@ -167,6 +167,8 @@ abstract class FakeGuildChannel {
   permissionOverwrites: {
     cache: Collection<string, FakeOverwrite>;
     set: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+    edit: ReturnType<typeof vi.fn>;
   };
   delete = vi.fn(async () => {
     if (this.guild.failChannelDelete) throw new DiscordError(RESTJSONErrorCodes.MissingPermissions);
@@ -178,9 +180,13 @@ abstract class FakeGuildChannel {
     this.id = opts.id ?? nextSnowflake();
     this.name = opts.name;
     this.parentId = opts.parentId ?? null;
-    const overwrites = { cache: toFakeOverwrites(opts.overwrites), set: vi.fn() };
+    const overwrites = { cache: toFakeOverwrites(opts.overwrites), set: vi.fn(), delete: vi.fn(), edit: vi.fn() };
     overwrites.set = vi.fn(async (list: Parameters<typeof toFakeOverwrites>[0]) => {
       overwrites.cache = toFakeOverwrites(list);
+      return this;
+    });
+    overwrites.delete = vi.fn(async (id: string) => {
+      overwrites.cache.delete(id);
       return this;
     });
     this.permissionOverwrites = overwrites;
@@ -231,9 +237,31 @@ export class FakeCategory extends FakeGuildChannel {
 
 export class FakeMessage {
   id = nextSnowflake();
-  constructor(public payload: unknown) {}
+  createdAt = new Date();
+  editedAt: Date | null = null;
+  attachments = new Collection<string, { name: string; url: string; size: number; contentType?: string }>();
+  embeds: Array<{ title: string | null; description: string | null }> = [];
+  reference: { messageId?: string } | null = null;
+  member: { displayName: string } | null = null;
+  deleted = false;
+  author: { id: string; tag: string; username: string; globalName: string | null; bot: boolean; displayAvatarURL: () => string };
+  constructor(
+    public payload: unknown,
+    author: { id: string; name: string; bot?: boolean } = { id: BOT_ID, name: 'Ocean', bot: true },
+  ) {
+    this.author = { id: author.id, tag: author.name, username: author.name, globalName: null, bot: author.bot ?? false, displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png' };
+    this.member = { displayName: author.name };
+  }
+  get content(): string {
+    const payload = this.payload as { content?: string } | string;
+    return typeof payload === 'string' ? payload : (payload?.content ?? '');
+  }
   edit = vi.fn(async (payload: unknown) => {
     this.payload = payload;
+    return this;
+  });
+  delete = vi.fn(async () => {
+    this.deleted = true;
     return this;
   });
 }
@@ -247,12 +275,25 @@ export class FakeTextChannel extends FakeGuildChannel {
     return message;
   });
   messages = {
-    fetch: vi.fn(async (id: string) => {
-      const message = this.sent.find((m) => m.id === id);
-      if (!message) throw new DiscordError(RESTJSONErrorCodes.UnknownMessage, 'Unknown Message');
-      return message;
+    /** A message id returns that message; an options object returns newest-first history like Discord. */
+    fetch: vi.fn(async (query: string | { limit?: number; before?: string }) => {
+      const live = this.sent.filter((m) => !m.deleted);
+      if (typeof query === 'string') {
+        const message = live.find((m) => m.id === query);
+        if (!message) throw new DiscordError(RESTJSONErrorCodes.UnknownMessage, 'Unknown Message');
+        return message;
+      }
+      let newestFirst = [...live].reverse();
+      if (query.before) newestFirst = newestFirst.slice(newestFirst.findIndex((m) => m.id === query.before) + 1);
+      return new Collection(newestFirst.slice(0, query.limit ?? 50).map((m) => [m.id, m]));
     }),
   };
+  /** A message written by a member (not by Ocean). */
+  post(author: FakeMember, content: string): FakeMessage {
+    const message = new FakeMessage({ content }, { id: author.id, name: author.user.tag, bot: author.user.bot });
+    this.sent.push(message);
+    return message;
+  }
   override isTextBased() {
     return true;
   }
@@ -298,7 +339,7 @@ export interface FakeAuditEntry {
 
 export class FakeGuild {
   id = nextSnowflake();
-  name = 'Test Sunucusu';
+  name = 'Test Server';
   ownerId: string;
   /** Ids `users.fetch` rejects with Unknown User, like deleted or mistyped accounts. */
   unknownUserIds = new Set<string>();
@@ -307,7 +348,7 @@ export class FakeGuild {
     users: {
       fetch: vi.fn(async (id: string) => {
         if (this.unknownUserIds.has(id)) throw new DiscordError(RESTJSONErrorCodes.UnknownUser, 'Unknown User');
-        return { id, bot: false, tag: `kullanici${id.slice(-4)}`, username: `kullanici${id.slice(-4)}` };
+        return { id, bot: false, tag: `user${id.slice(-4)}`, username: `user${id.slice(-4)}` };
       }),
     },
   };
@@ -316,7 +357,7 @@ export class FakeGuild {
   rolesApiDown = false;
   auditLog: FakeAuditEntry[] = [];
 
-  roles: { cache: Collection<string, FakeRole>; everyone: FakeRole };
+  roles: { cache: Collection<string, FakeRole>; everyone: FakeRole; create: ReturnType<typeof vi.fn>; fetch: ReturnType<typeof vi.fn> };
   members: {
     cache: Collection<string, FakeMember>;
     me: FakeMember;
@@ -329,12 +370,15 @@ export class FakeGuild {
   };
 
   fetchOwner = vi.fn(async () => this.members.cache.get(this.ownerId));
+  get memberCount(): number {
+    return this.members.cache.size;
+  }
   bannedIds = new Set<string>();
   banReasons = new Map<string, string>();
   bans = {
     fetch: vi.fn(async (userId: string) => {
       if (!this.bannedIds.has(userId)) throw new DiscordError(RESTJSONErrorCodes.UnknownBan, 'Unknown Ban');
-      return { user: { id: userId, tag: `kullanici${userId.slice(-4)}` }, reason: this.banReasons.get(userId) ?? null };
+      return { user: { id: userId, tag: `user${userId.slice(-4)}` }, reason: this.banReasons.get(userId) ?? null };
     }),
     create: vi.fn(async (userId: string, options?: { reason?: string }) => {
       const member = this.members.cache.get(userId);
@@ -365,9 +409,19 @@ export class FakeGuild {
 
   constructor(opts: { botPermissions?: bigint; botRolePosition?: number } = {}) {
     const everyone = new FakeRole(this, { id: this.id, name: '@everyone', position: 0, permissions: PermissionFlagsBits.ViewChannel | PermissionFlagsBits.Connect });
-    this.roles = { cache: new Collection([[everyone.id, everyone]]), everyone };
+    this.roles = {
+      cache: new Collection([[everyone.id, everyone]]),
+      everyone,
+      // Like Discord: new roles are created just above @everyone.
+      create: vi.fn(async (opts: { name: string; permissions?: bigint; hoist?: boolean }) => {
+        for (const role of this.roles.cache.values()) if (role.id !== this.id) role.position += 1;
+        const role = this.addRole({ name: opts.name, position: 1, permissions: opts.permissions ?? 0n });
+        return role;
+      }),
+      fetch: vi.fn(async () => this.roles.cache),
+    };
 
-    const owner = new FakeMember(this, { name: 'Sahip' });
+    const owner = new FakeMember(this, { name: 'Owner' });
     this.ownerId = owner.id;
     const me = new FakeMember(this, { id: BOT_ID, name: 'Ocean', bot: true });
     this.members = {
@@ -403,7 +457,7 @@ export class FakeGuild {
 
     this.channels = {
       cache: new Collection(),
-      create: vi.fn(async (opts: { name: string; type: ChannelType; parent?: string | null; userLimit?: number; permissionOverwrites?: never[] }) => {
+      create: vi.fn(async (opts: { name: string; type: ChannelType; parent?: string | null; userLimit?: number; topic?: string; permissionOverwrites?: never[] }) => {
         if (this.failChannelCreate) throw new DiscordError(RESTJSONErrorCodes.MissingPermissions);
         const base = { name: opts.name, parentId: opts.parent ?? null, overwrites: opts.permissionOverwrites };
         let channel: AnyFakeChannel;

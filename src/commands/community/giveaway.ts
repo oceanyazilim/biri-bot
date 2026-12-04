@@ -2,7 +2,7 @@ import { ChannelType, InteractionContextType, MessageFlags, SlashCommandBuilder,
 import type { App } from '../../core/App';
 import { MAX_GIVEAWAY_DURATION_SEC } from '../../modules/giveaways/GiveawayService';
 import { brandEmbed } from '../../modules/logging/embeds';
-import { customId, type ComponentHandler, type SlashCommand } from '../../types/command';
+import type { ComponentHandler, SlashCommand } from '../../types/command';
 import { discordTimestamp, parseDuration } from '../../utils/format';
 import { replyError, replyResult } from '../../utils/interactions';
 
@@ -105,7 +105,5 @@ export const giveawayHandler: ComponentHandler = {
     await replyResult(interaction, result);
   },
 };
-
-export const giveawayCustomId = (action: string, id: string) => customId('giveaway', action, id);
 
 export default command;

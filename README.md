@@ -1,395 +1,361 @@
-# Biri — Geçici Ses Odaları & Auto Guard
+# Ocean
 
-**Biri**, iki sistemi tek botta birleştiren bir Discord botudur:
+**Independent Music. Global Community.**
 
-1. **Geçici Ses Odaları:** `➕・Oda Oluştur` kanalına katılan herkese kişisel bir ses odası açar. Oda sahibi odasını komutlarla veya etkileşimli panelle yönetir.
-2. **Biri Guard (Anti-Nuke):** Yönetim işlemlerini denetim kaydı (Audit Log) üzerinden izler. Toplu kanal/rol silme, toplu yasaklama gibi saldırıları algılar. Aktif modda, doğrulanmış saldırganın **botun yönetebildiği rollerini** otomatik olarak alır.
+Ocean is a Discord management bot for record labels, music communities, artists, producers and distributors. It replaces external ticket and utility bots with one bot for complete server management. Its main features:
 
-Tüm kullanıcı mesajları Türkçedir. Kod ve teknik dokümantasyon İngilizcedir.
+- **Native demo submissions:** tickets with HTML transcripts, plus an A&R review workflow.
+- **One-command setup:** `/auto-setup` builds the record label server layout and is safe to run again.
+- **Moderation:** temporary voice channels, numbered moderation cases and Auto Guard (anti-nuke plus message protection).
+- **Community tools:** welcome messages, rules, live statistics, boosts, announcements, playlists and giveaways.
 
----
-
-## İçindekiler
-
-- [Özellikler](#özellikler)
-- [Gereksinimler](#gereksinimler)
-- [1. Discord uygulamasını oluşturma](#1-discord-uygulamasını-oluşturma)
-- [2. Botu sunucuya davet etme](#2-botu-sunucuya-davet-etme)
-- [3. Kurulum](#3-kurulum)
-- [4. Sunucuda ilk ayarlar](#4-sunucuda-ilk-ayarlar)
-- [Komutlar](#komutlar)
-- [Guard nasıl karar verir?](#guard-nasıl-karar-verir)
-- [Üretim ortamı](#üretim-ortamı)
-- [Testler](#testler)
-- [Mimari](#mimari)
-- [Sorun giderme](#sorun-giderme)
-- [Bilinen sınırlar](#bilinen-sınırlar)
+Ocean is the successor of the Biri bot. All Biri functionality is preserved, and existing data is kept: the database migration only adds tables.
 
 ---
 
-## Özellikler
+## Contents
 
-**Geçici ses**
-- Kullanıcının sunucu takma adıyla Türkçe iyelik ekli oda adı (`Emirhan'ın Odası`, `Ayşe'nin Odası`)
-- Üye başına aktif oda sınırı (varsayılan 1); aynı anda katılan kullanıcılarda yarış durumu oluşmaz
-- Boş oda, ayarlanabilir gecikmeyle silinir; biri geri dönerse silme iptal edilir
-- Sahip ayrılınca bekleme süresi sonunda sahiplik, odada en uzun süredir bulunan kişiye geçer
-- Kilitleme, gizleme, limit, isim, odaya özel engel/izin, sahiplik devri
-- **Kilit herkes için geçerli:** Discord, yöneticilerin ve sunucu sahibinin kanal izinlerini yok saymasına izin verir; Biri bu yüzden kilitli odaya izinsiz gireni (yönetici ve taç sahibi dahil) anında **➕・Oda Oluştur** kanalına taşır, böylece ona kendi odası açılır. Oda sohbetinde hem onu hem oda sahibini etiketler; oda sahibi **İzin Ver** (izin verir ve odaya çeker) veya **Reddet** düğmesiyle karar verir (mesaj 1 dk sonra silinir). Girebilenler: oda sahibi, `/izin-ver` ile izin verilenler, kilitlendiğinde içeride olanlar ve `/sese-cek` ile çekilenler. Botlar etkilenmez.
-- **Bot sahibi muafiyeti** (`BOT_OWNER_IDS`, varsayılan `887788724988026890`): hiçbir yaptırım uygulanmaz. Kilitli odaya girebilir, odadan atılamaz/engellenemez, banlanamaz/atılamaz (`.yargi` ve yargı listesi dahil; "Sahibimi banlayamam."), Guard rollerini almaz.
-- `/sese-cek` ve `.sese-cek @kullanıcı`: oda sahibi, başka bir ses kanalındaki birini (oda kilitliyken de) odasına çeker
-- Sohbet medya temizliği (şüpheli listesi): yalnızca **şüpheli listesindeki** kişilerin sohbet kanalına attığı görsel, GIF, dosya ve bağlantılar 1 dakika sonra otomatik silinir; diğer herkes serbestçe atabilir. Liste `.şüpheli <ID | @kullanıcı> [sebep]`, `.unşüpheli <ID | @kullanıcı>` ve `.şüpheliler` ile yönetilir (yalnızca `YARGI_ALLOWED_USER_IDS` listesindekiler; `.supheli` / `.unsupheli` / `.supheliler` olarak da yazılabilir) (`ENABLE_MEDIA_CLEANUP`, `MEDIA_CLEANUP_CHANNEL_IDS`, `MEDIA_CLEANUP_DELAY_SEC`; kanal belirtilmezse adı `chat` / `sohbet` olan kanallar). Message Content Intent ve o kanalda *Mesajları Yönet* yetkisi gerekir.
-- Panel ikonları `assets/emojis` içindedir ([Lucide](https://lucide.dev), ISC lisansı) ve açılışta botun **uygulama emojisi** olarak otomatik yüklenir; yüklenemezse standart emojiler kullanılır.
-- Etkileşimli yönetim paneli (`/odam`): butonlar, kullanıcı seçme menüleri, ayar penceresi
-- Kalıcı **🎛️・biri-yönetim** kanalı: ses kategorisinde, herkesin kendi odasını düğmelerle yönettiği sabit menü (kilitle, aç, gizle, göster, at, engelle, izin ver, isim/limit, hızlı kişi limiti menüsü, devret, kapat). Eski sürümlerden kalan `🎛️・oda-paneli` kanalı otomatik olarak yeniden adlandırılır. Bot yeniden başlasa da çalışır; kanal üyeler için salt okunurdur.
-- Bot yeniden başlarsa oda durumu veritabanından kurtarılır
-- Kalıcı kanallar asla silinmez: yalnızca veritabanında kayıtlı geçici odalar silinir
-- Oda sahiplerine **hiçbir sunucu geneli yetki verilmez**. `/at` yalnızca sesten çıkarır, sunucudan atmaz.
+1. [Requirements](#requirements)
+2. [Installation](#installation)
+3. [Inviting Ocean and running `/auto-setup` safely](#inviting-ocean-and-running-auto-setup-safely)
+4. [Gateway intents and permissions](#gateway-intents-and-permissions)
+5. [Environment variables](#environment-variables)
+6. [Commands](#commands)
+7. [Modules](#modules)
+8. [Data, security and privacy](#data-security-and-privacy)
+9. [Testing](#testing)
+10. [Upgrading from Biri](#upgrading-from-biri)
+11. [Known limitations](#known-limitations)
 
-**Guard**
-- 10 modül: kanal silme/oluşturma, rol silme/oluşturma, yetki yükseltme, toplu yasaklama, toplu atma (prune dahil), webhook, bot ekleme, sunucu ayarları
-- Her modül için ayarlanabilir uyarı ve kritik eşik, zaman penceresi, risk seviyesi ve otomatik rol alma
-- Üç koruma modu: **İzleme**, **Uyarı**, **Aktif**. Aktif mod yalnızca onaylı bir komutla açılır.
-- Güvenilir kullanıcı, rol ve bot listesi. Sunucu sahibi kalıcı olarak muaftır.
-- Rol alınmadan önce rol listesinin anlık görüntüsü kaydedilir. `/guard-iade` ile onaylı iade yapılır; yetkili roller için ayrıca onay istenir.
-- Korumalı log kategorisi ve 9 log kanalı oluşturur. Silinen log kanalları, döngü korumasıyla yeniden oluşturulur.
-- Guard'dan bağımsız **ayrıntılı loglar**: denetim kaydındaki her yönetim işlemi kim yaptı, neyi değiştirdi (önce → sonra), hangi izinler verildi/alındı ve sebep bilgisiyle Türkçe olarak ilgili kanala yazılır.
+---
 
-### Log kanalları
+## Requirements
 
-| Kanal | İçerik | Gereksinim |
+- Node.js **20.11** or newer
+- PostgreSQL 13 or newer for production. SQLite works for local development.
+- A Discord application with a bot user
+
+## Installation
+
+```bash
+npm install                 # also runs `prisma generate`
+cp .env.example .env        # then fill in DISCORD_TOKEN, DISCORD_CLIENT_ID and DATABASE_URL
+npm run db:migrate:deploy   # applies all migrations (PostgreSQL)
+npm run build
+npm start
+```
+
+| Task | Command |
+|---|---|
+| Development with reload | `npm run dev` |
+| Register slash commands manually | `npm run deploy-commands` (or `AUTO_DEPLOY_COMMANDS=true`) |
+| Local SQLite database | set `DATABASE_URL=file:./dev.db`, then `npm run db:sqlite` |
+| Docker | `docker build -t ocean .` then `docker run --env-file .env ocean` (the image runs `prisma migrate deploy` before starting) |
+| Full check | `npm run check` (typecheck, tests, build) |
+
+## Inviting Ocean and running `/auto-setup` safely
+
+1. **Enable the intents.** In the Developer Portal, go to **Bot → Privileged Gateway Intents** and turn on **Server Members Intent** and **Message Content Intent**.
+2. **Invite Ocean** with the minimum permission set. Ocean never needs Administrator.
+
+   ```
+   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot%20applications.commands&permissions=1391862475990
+   ```
+
+3. **Move the Ocean role high.** Under **Server Settings → Roles**, drag the Ocean role above every role it should assign or protect (for example Member, Artist and Moderator). Ocean can only manage roles below its own.
+4. **Run `/auto-setup`.** Only the server owner or a member with the Administrator permission can do this. A private panel opens:
+   - **Advanced Settings:** choose which modules to install. The choice is saved immediately.
+   - **Start Setup:** builds the layout while a single progress message updates live, then shows a detailed report.
+   - **Cancel:** closes the panel without changing anything.
+5. **Assign staff roles** to your team: Management, A&R, Moderator and Support. Then review the options with `/settings`.
+
+### Why it is safe on an existing server
+
+- **It reuses before it creates.** Every resource is looked up by its stored ID first, then by an equivalent name ("general" matches "💬・general", and "Mods" matches "Moderator"). Ocean only creates what is missing.
+- **It doesn't create duplicates.** Running `/auto-setup` or `/setup repair` again does not duplicate channels, roles, ticket panels, rules messages or settings. Concurrent runs are serialized.
+- **It never touches unrelated resources.** Ocean does not delete, rename or rewrite channels, roles or messages it did not create.
+- **Private channels stay private.** An existing *public* channel is never adopted as a private staff channel; Ocean creates its own instead.
+- **Renames are fine.** Resources are tracked by ID, so administrators can rename anything afterwards.
+- **You can check first.** `/setup preview` shows the plan without making changes, and `/setup status` lists healthy and missing resources.
+
+### The layout it builds
+
+```text
+# 📕・rules            # 👋・welcome
+📊 SERVER STATS 📊     all-members-N · members-N · bots-N   (live, read-only)
+╭──・🔴 Important       📣 announcements · 🎁 giveaways · 🔋 boosts · 🎧 playlists
+╭──・🎫 Support         🎫 tickets (demo submission panel)
+╭──・✍️ Chat            💬 general · 🎵 music-chat · 📷 media · 🤖 bots
+╭──・📈 Your Works      👨‍🎨 self-promo · 🖼️ artworks · 🎨 edits
+╭──・🎙️ Voice Channel   🔊 Channel [99] [10] [3] [2] · 🔊 Private [1] [3] [5] · ➕ Create Channel
+Staff                  staff-chat · demo-review · ticket-logs · moderation-logs · server-logs · bot-logs · 🔊 Staff Voice
+```
+
+It also creates these roles: Administrator, Management, A&R, Moderator, Support, Artist, Producer, Designer, Editor, Member and Bots. They follow least privilege: **no role is ever given the Administrator permission.**
+
+Staff channels are visible only to the relevant staff roles:
+
+| Channel | Visible to |
+|---|---|
+| `demo-review` | Management and A&R |
+| `moderation-logs` | Moderators |
+| `ticket-logs` | A&R and Support |
+
+You can change names through settings export and import (the `layout` section).
+
+## Gateway intents and permissions
+
+| Intent | Privileged | Used for |
 |---|---|---|
-| 📋・biri-genel-log | Sunucu ayarları, davetler, emoji/çıkartma, entegrasyon, etkinlik, AutoMod kuralları | — |
-| 🚨・biri-guard-log | Guard uyarıları ve olay raporları | — |
-| 🗑️・biri-kanal-log | Kanal/alt başlık oluşturma, düzenleme (ad, konu, yavaş mod…), silme, kanal izinleri | — |
-| 🎭・biri-rol-log | Rol oluşturma/düzenleme/silme (eklenen/kaldırılan izinler), üyelere verilen/alınan roller | — |
-| 👤・biri-uye-log | Ban, unban, kick, prune, zaman aşımı, takma ad, bot ekleme; katılma/ayrılma | Katılma/ayrılma için `ENABLE_GUILD_MEMBERS_INTENT=true` |
-| 🔊・biri-ses-log | Ses kanalına giriş/çıkış/geçiş, yetkili taşımaları, geçici oda işlemleri | — |
-| 💬・biri-mesaj-log | Silinen/düzenlenen mesajlar (içerikle), toplu silme, yetkili mesaj silmeleri, sabitlemeler | Mesaj içeriği için `ENABLE_MESSAGE_LOGS=true` |
-| 🔗・biri-webhook-log | Webhook oluşturma/düzenleme/silme | — |
-| ⚙️・biri-sistem-log | Biri yapılandırma değişiklikleri, log kurtarma | — |
+| Guilds | no | Channels, roles, setup |
+| Guild Voice States | no | Temporary voice channels |
+| Guild Moderation | no | Audit log events, bans (Auto Guard) |
+| Guild Messages | no | Ticket message tracking, Auto Guard |
+| **Server Members** | yes | Welcome messages, auto roles, statistics, boosts, join-raid detection |
+| **Message Content** | yes | Transcript content, demo link detection, message protection, prefix commands |
 
-Biri'nin kendi işlemleri (oda açma/kapama, `/ban` vb.) tekrar loglanmaz; ilgili özelliğin kendi kaydında görünür. Mevcut kurulumlarda yeni kanal için `/auto-setup` komutunu tekrar çalıştırın.
-- Tüm olaylar veritabanında saklanır. Discord'a gönderim başarısız olsa bile kayıt kaybolmaz.
+At startup Ocean reads which privileged intents are enabled in the Developer Portal. It turns off only the features that need a missing intent and logs a warning, so the bot still starts.
 
----
+**Bot permissions** (integer `1391862475990`):
 
-## Gereksinimler
-
-- **Node.js 20.11+** (22 LTS önerilir)
-- **PostgreSQL 14+** (üretim) veya yerel geliştirme için SQLite (ek kurulum gerekmez)
-- Bir Discord hesabı ve botu ekleyebileceğiniz bir sunucu
-
----
-
-## 1. Discord uygulamasını oluşturma
-
-1. <https://discord.com/developers/applications> adresine gidin → **New Application** → adı **Biri** yapın.
-2. **General Information** sayfasındaki **Application ID** değerini kopyalayın → `.env` içindeki `DISCORD_CLIENT_ID`.
-3. Sol menüden **Bot** sekmesine gidin:
-   - **Reset Token** → token'ı kopyalayın → `.env` içindeki `DISCORD_TOKEN`. *Token'ı kimseyle paylaşmayın.*
-   - **Privileged Gateway Intents**:
-     - *Message Content Intent*: `.yargi` / `.unyargı` prefix komutları (varsayılan olarak açık) ve silinen/düzenlenen mesaj logları (`ENABLE_MESSAGE_LOGS=true`) için **açın**. Kapalı kalırsa bot bu iki özellik olmadan çalışır.
-     - *Server Members Intent*: isteğe bağlıdır. Açarsanız `.env` içinde `ENABLE_GUILD_MEMBERS_INTENT=true` yapın. Üye katılma/ayrılma logları ve atma (kick) olayları için ek doğrulama sağlar.
-     - *Presence Intent*: kapalı kalsın.
-   - **Public Bot** seçeneğini, botu yalnızca siz ekleyecekseniz kapatabilirsiniz.
-
-Biri'nin kullandığı Gateway Intent'leri: `Guilds`, `GuildVoiceStates`, `GuildModeration` (denetim kaydı olayları ve yasaklamalar için). `GuildMembers` ve `GuildMessages` + `MessageContent` yalnızca ilgili ayarlar açıksa kullanılır.
-
----
-
-## 2. Botu sunucuya davet etme
-
-Aşağıdaki bağlantıda `CLIENT_ID` yerine uygulama kimliğinizi yazın:
-
-```
-https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=286346390
-```
-
-`286346390` değeri yalnızca gereken izinleri içerir:
-
-| İzin | Neden |
+| Group | Permissions |
 |---|---|
-| Kanalları Görüntüle | Kanalları görmek |
-| Kanalları Yönet | Oda ve log kanallarını oluşturmak/silmek, yeniden adlandırmak |
-| Rolleri Yönet | Oda izinlerini (kanal izinleri) düzenlemek, Guard rol alma/iade |
-| Üyeleri Taşı | Oda sahibini odasına taşımak, `/at` ile sesten çıkarmak |
-| Bağlan | Ses kanallarına erişim |
-| Mesaj Gönder, Bağlantı Yerleştir, Mesaj Geçmişini Oku | Log ve bilgilendirme mesajları |
-| Denetim Kaydını Görüntüle | Guard'ın işlemi kimin yaptığını belirlemesi |
-| Üyeleri Yasakla, Üyeleri At | `/ban`, `/kick`, `/unban` komutları (rol sırası yetmez, izin rolde açık olmalı) |
+| Server management | Manage Channels, Manage Roles, View Audit Log |
+| Moderation | Kick Members, Ban Members, Timeout Members, Move Members, Mute Members |
+| Messages | View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Read Message History, Manage Messages, Manage Threads, Add Reactions, Use External Emojis, Mention @everyone |
+| Voice | Connect, Speak |
 
-> **Yönetici (Administrator) izni vermeyin.** Biri buna ihtiyaç duymaz.
+Discord only lets a bot grant permissions it holds itself. That's why the staff roles' permissions, such as Manage Threads and Mention Everyone, are part of this set.
 
-### ⚠️ Rol sıralaması (önemli)
+## Environment variables
 
-Discord, bir botun yalnızca **kendi en yüksek rolünün altındaki** rolleri yönetmesine izin verir. Guard'ın bir saldırganın rollerini alabilmesi için:
+Secrets live only in environment variables. They are never stored in the database or in the source code.
 
-**Sunucu Ayarları → Roller** bölümünde **Biri** rolünü, yönetici/moderatör rollerinin **üstüne**, olabildiğince yukarı sürükleyin.
-
-`/guard-kur` ve `/guard-durum` komutları, botun üzerinde kalan yetkili rolleri tespit edip uyarır.
-
----
-
-## 3. Kurulum
-
-```bash
-git clone <depo-adresi> biri
-cd biri
-npm install                 # bağımlılıklar + Prisma istemcisi (postinstall)
-cp .env.example .env        # Windows: copy .env.example .env
-```
-
-`.env` dosyasında en az `DISCORD_TOKEN`, `DISCORD_CLIENT_ID` ve `DATABASE_URL` değerlerini doldurun. Geliştirme sırasında komutların anında görünmesi için `DEV_GUILD_ID` olarak test sunucunuzun kimliğini yazın.
-
-### A) Hızlı yerel geliştirme (SQLite)
-
-```bash
-# .env:  DATABASE_URL=file:./dev.db
-npm run db:sqlite           # SQLite şemasını üretir, istemciyi oluşturur, tabloları kurar
-npm run dev                 # tsx watch ile başlatır
-```
-
-> SQLite yolu `prisma/sqlite/` klasörüne göre çözülür. Bu yüzden değer tam olarak `file:./dev.db` olmalıdır.
-> `npm install` veya `npm run db:generate` istemciyi PostgreSQL'e geri çevirir. SQLite'a dönmek için `npm run db:sqlite` komutunu tekrar çalıştırın.
-
-### B) PostgreSQL ile geliştirme
-
-```bash
-# .env:  DATABASE_URL=postgresql://kullanici:sifre@localhost:5432/biri?schema=public
-npm run db:migrate:deploy   # migration'ları uygular
-npm run dev
-```
-
-Şemayı değiştirirseniz yeni bir migration oluşturmak için `npm run db:migrate:dev` komutunu kullanın.
-
-### Komut kaydı
-
-`AUTO_DEPLOY_COMMANDS=true` (varsayılan) ise komutlar her başlangıçta kaydedilir. Elle kaydetmek için:
-
-```bash
-npm run deploy-commands
-```
-
-`DEV_GUILD_ID` doluysa komutlar o sunucuya anında kaydedilir. Boşsa global kaydedilir; yayılmaları bir saate kadar sürebilir.
-
----
-
-## 4. Sunucuda ilk ayarlar
-
-> **Kısa yol:** Sunucu sahibi `/auto-setup` çalıştırırsa aşağıdaki 1. ve 2. adımlar tek seferde yapılır.
-
-1. **Geçici ses:** `/kur` komutunu çalıştırın (*Sunucuyu Yönet* yetkisi gerekir). Biri, `🔊 BİRİ SES ODALARI` kategorisini ve `➕・Oda Oluştur` kanalını oluşturur ya da mevcut olanları kullanır. İsteğe bağlı seçenekler: silme gecikmesi, devir süresi, üye başına oda sayısı, varsayılan limit, mevcut kategori.
-2. **Guard:** Sunucu sahibi `/guard-kur` komutunu çalıştırır. `🛡️ BİRİ・GÜVENLİK` kategorisi ve 8 log kanalı oluşturulur. Guard **Uyarı** modunda açılır.
-3. Gerekirse güvenilir botları ve kişileri ekleyin: `/guard-guvenilir-ekle`.
-4. Ayarlar hazır olunca `/guard-mod mod:Aktif` komutunu çalıştırıp onay düğmesine basın. Otomatik rol alma bundan sonra devreye girer.
-5. Sunucu sahibi, Guard'ı yönetebilecek yöneticileri `/guard-yetkili ekle` ile belirleyebilir.
-
----
-
-## Komutlar
-
-### Oda komutları (herkes; yalnızca kendi odası için)
-
-| Komut | Açıklama |
-|---|---|
-| `/odam` | Etkileşimli oda yönetim paneli |
-| `/oda` | Bulunduğun odanın bilgileri |
-| `/kilit` · `/ac` | Yeni katılımı engelle / izin ver (içerdekiler kalır) |
-| `/gizle` · `/goster` | Odayı sıradan üyelerden gizle / göster |
-| `/limit sayi` · `/limitsiz` | Kullanıcı limiti |
-| `/isim yeni-isim` | Odayı yeniden adlandır (Discord sınırı: 10 dakikada 2 kez) |
-| `/at @kullanici` | Kullanıcıyı **ses odasından** çıkarır. Sunucudan atmaz. |
-| `/engelle` · `/engel-kaldir` | Odaya özel engel (sunucu yasağı değildir) |
-| `/izin-ver` · `/izin-kaldir` | Kilitli/gizli odaya özel erişim |
-| `/sese-cek @kullanici` · `.sese-cek @kullanıcı` | Seste olan birini odana çek (kilitliyken de çalışır) |
-| `/devret @kullanici` | Sahipliği odadaki birine devret |
-| `/oda-sil` | Onay alarak odayı kapat |
-
-*Kanalları Yönet* yetkisine sahip yetkililer, bulundukları odayı sahibi gibi yönetebilir.
-
-### Guard komutları (Yönetici)
-
-| Komut | Yetki | Açıklama |
+| Variable | Default | Description |
 |---|---|---|
-| `/guard-kur` | Guard yöneticisi | Log kanallarını oluştur, Guard'ı aç |
-| `/guard-ac` · `/guard-kapat` | Guard yöneticisi | Guard'ı aç / kapat |
-| `/guard-durum` | Yönetici | Modüller, mod, son olay, uyarılar |
-| `/guard-mod` | Guard yöneticisi | İzleme / Uyarı / Aktif (Aktif onay ister) |
-| `/guard-esik` | Guard yöneticisi | Modül eşikleri ve pencere |
-| `/guard-modul` | Guard yöneticisi | Modülü aç/kapat, otomatik rol alma, seviye |
-| `/guard-ayar` | Guard yöneticisi | Bildirim rolleri, sahibe bildirim, olay bekleme, kayıt saklama |
-| `/guard-guvenilir-ekle` · `-cikar` | Guard yöneticisi | Güvenilir kullanıcı/bot/rol |
-| `/guard-guvenilir-liste` | Yönetici | Güvenilir liste |
-| `/guard-yetkili ekle/cikar/liste` | **Sunucu sahibi** | Guard yöneticilerini belirle |
-| `/guard-olaylar` | Yönetici | Son güvenlik olayları |
-| `/guard-iade @kullanici` | Guard yöneticisi | Alınan rolleri onayla geri ver |
+| `DISCORD_TOKEN` | — | Bot token (required) |
+| `DISCORD_CLIENT_ID` | — | Application ID (required) |
+| `DATABASE_URL` | — | PostgreSQL (or SQLite `file:`) connection string (required) |
+| `DEV_GUILD_ID` | empty | Register commands to one server only (instant) |
+| `AUTO_DEPLOY_COMMANDS` | `true` | Register slash commands at startup |
+| `ENABLE_GUILD_MEMBERS_INTENT` | `true` | Use the Server Members intent |
+| `ENABLE_MESSAGE_CONTENT` | `true` | Use the Message Content intent for transcripts, links and Auto Guard |
+| `OCEAN_SEMANTIC_COLORS` | `false` | Colored status embeds instead of the monochrome default |
+| `OCEAN_LOGO_URL` | empty | HTTPS URL of the official logo; logo fields are omitted when empty |
+| `BOT_OWNER_IDS` | empty | Operators exempt from every Ocean sanction |
+| `ENABLE_PREFIX_COMMANDS` / `PREFIX` | `true` / `.` | Prefix commands |
+| `PERMABAN_ALLOWED_USER_IDS` | empty | Who may use `.permaban` / `.unpermaban` (the legacy `YARGI_ALLOWED_USER_IDS` is still read) |
+| `ENABLE_MEDIA_CLEANUP` / `MEDIA_CLEANUP_CHANNEL_IDS` / `MEDIA_CLEANUP_DELAY_SEC` | `true` / empty / `60` | Suspect-list media cleanup |
+| `ENABLE_MESSAGE_LOGS` | `false` | Logs of deleted and edited messages |
+| `HEALTH_PORT` | `0` | HTTP `/health` endpoint |
+| `LOG_LEVEL`, `NODE_ENV` | `info`, `development` | Runtime logging |
 
-**Guard yöneticisi** sunucu sahibi ya da sahibin `/guard-yetkili` ile yetkilendirdiği bir yöneticidir. Sıradan moderatörler güvenilir listeyi değiştiremez. Guard yöneticileri de kendilerini ya da sahip oldukları bir rolü güvenilir listeye ekleyemez.
+## Commands
 
-### Moderasyon
+All responses to commands and buttons are private unless something is meant for the channel, such as the confirmation when a collaborator is added. Every command, button, select menu and modal re-checks permissions on the server side; seeing a button never grants access to its action.
 
-Komutlar yalnızca ilgili yetkiye sahip üyelerin `/` menüsünde görünür.
+### General
 
-| Komut | Yetki | Açıklama |
-|---|---|---|
-| `/ban kullanici [sebep] [mesaj-sil]` | Üyeleri Yasakla | Sunucudan yasaklar. Sunucuda olmayan biri de ID ile seçilebilir. `mesaj-sil`: son 1 saat – 7 güne kadar mesajlarını da siler. |
-| `/kick kullanici [sebep]` | Üyeleri At | Sunucudan atar. |
-| `/unban kullanici [sebep]` | Üyeleri Yasakla | Yasağı kaldırır. Yazmaya başlayınca yasaklılar listesi açılır. Banı kaldırmak saldırı sayılmaz, Guard'a işlenmez. |
-| `.yargi <ID \| @kullanıcı> [sebep]` | Yargı listesi + Üyeleri Yasakla | `/ban` ile aynı işi yapan prefix komutu. Sunucuda olmayan biri de ID ile yargılanabilir; sebep yazmak zorunlu değildir. `.yargı` olarak da yazılabilir. |
-| `.unyargı <ID \| @kullanıcı> [sebep]` | Yargı listesi + Üyeleri Yasakla | Yargıyı (yasağı) kaldırır ve kişiyi yargı listesinden çıkarır; sebep isteğe bağlıdır. `.unyargi` olarak da yazılabilir. |
-| `.yargılar` | Yargı listesi | Yargılı kullanıcıları, sebeplerini ve kaç kez tekrar yasaklandıklarını listeler. |
-| `.şüpheli <ID \| @kullanıcı> [sebep]` | Yargı listesi | Kişiyi şüpheli listesine ekler: sohbete attığı görsel, GIF, dosya ve bağlantılar 1 dakika sonra silinir. |
-| `.unşüpheli <ID \| @kullanıcı>` | Yargı listesi | Kişiyi şüpheli listesinden çıkarır. |
-| `.şüpheliler` | Yargı listesi | Şüpheli listesini gösterir. |
-| `/nuke [kanal] [sebep]` | Kanalları Yönet | Kanalı sıfırlar: aynı ad, konu, izin ve konumla kopyalar, eskisini tüm mesajlarıyla siler. Onay düğmesi ister. Log ve oda paneli kanallarında çalışmaz. Guard'a kanal silme olarak işlenir; toplu nuke engellenir. |
-
-- **Kalıcı yargı:** `.yargi` ile yasaklanan herkes veritabanındaki yargı listesine yazılır. Yasağı başka bir yoldan (Discord menüsü, `/unban`, başka bir bot) kaldırılırsa Biri kişiyi **anında tekrar yasaklar**; bir şekilde sunucuya tekrar girerse girişte yasaklar. Her tekrar yasaklama, yasağı kimin kaldırdığıyla birlikte üye-log kanalına yazılır. `/unban` yargılı kişilerde çalışmaz; listeden yalnızca `.unyargı` ile çıkılır.
-- **Prefix komutları** varsayılan olarak **açıktır**; çalışmaları için Developer Portal'da **Message Content Intent** açık olmalıdır. Intent kapalıysa bot çökmez, bu komutlar olmadan açılır ve logda uyarı verir. Kapatmak için `ENABLE_PREFIX_COMMANDS=false`. Önek `PREFIX` ile değiştirilebilir (varsayılan `.`). **Yalnızca `YARGI_ALLOWED_USER_IDS` listesindeki kişiler** `.yargi` / `.unyargı` kullanabilir (varsayılan liste: `736930531534700634`, `887788724988026890`, `399295370921902080`). Listede olmayanlara *"Size bu yetki tanınmadı, lütfen denemeyiniz."* uyarısı gösterilir (kişi başına 10 saniyede bir) ve deneme komut kaydına yazılır. Listedekilerin ayrıca **Üyeleri Yasakla** yetkisi olmalıdır. `/ban` ve `/unban` bu listeden etkilenmez.
-- Log kaydında kullanıcı etiketi ve kimliği, yetkili, sebep ve kullanılan komut görünür. Yasak kaldırılırken kişinin neden yasaklandığı da eklenir.
-- Rol hiyerarşisi uygulanır: kendinizle aynı veya daha yüksek roldeki birini, sunucu sahibini ya da kendinizi banlayamazsınız.
-- Hedef kişiye mümkünse sebebi içeren bir DM gönderilir. Denetim kaydına `Yetkili (ID): sebep` yazılır.
-- **Guard koruması:** Ban bot üzerinden yapıldığı için Discord'un denetim kaydında yapan kişi olarak bot görünür. Biri bu yüzden her `/ban`/`/kick`/`.yargi` işlemini komutu yazan moderatöre işler. Aktif modda moderatör eşiği aşarsa (varsayılan 15 saniyede 3 ban) son işlem **engellenir** ve moderatörün rolleri alınır.
-
-### Diğer
-
-| Komut | Açıklama |
+| Command | Description |
 |---|---|
-| `/auto-setup` | **Tek seferde kurulum:** ses kategorisi + `➕・Oda Oluştur` kanalı + `🎛️・biri-yönetim` kontrol paneli, güvenlik log kategorisi + 8 log kanalı, Guard açılır (Uyarı modunda). Tekrar çalıştırmak güvenlidir. |
-| `/kur` | Yalnızca geçici ses sistemini kur / ayarlarını güncelle |
-| `/yardim` | Komut listesi |
+| `/help` | The commands you can actually use, filtered by your permissions |
+| `/ping` | Ocean's response time |
+| `/about` | Version and supported features |
+| `/status` | Database, gateway, uptime and runtime counters |
 
-### Varsayılan eşikler
+### Tickets and demo submissions
 
-| Modül | Uyarı (YÜKSEK) | Kritik | Pencere | Otomatik rol alma |
-|---|---|---|---|---|
-| Kanal Silme | 3 | 5 | 10 sn | ✅ |
-| Kanal Oluşturma | 5 | 8 | 15 sn | ✅ |
-| Rol Silme | 2 | 3 | 10 sn | ✅ |
-| Rol Oluşturma | 5 | 8 | 15 sn | ✅ |
-| Yetki Yükseltme | — | 1 | 60 sn | ❌ (açıkça açılmalı) |
-| Toplu Yasaklama | 2 | 3 | 15 sn | ✅ |
-| Toplu Atma | 3 | 4 | 15 sn | ✅ |
-| Webhook | 3 | 5 | 15 sn | ✅ |
-| Bot Ekleme | — | 3 | 60 sn | ❌ |
-| Sunucu Ayarları | 3 | 5 | 30 sn | ❌ |
+| Command | Description |
+|---|---|
+| `/ticket add` · `remove` · `close` · `reopen` · `rename` | Ticket lifecycle |
+| `/ticket claim` · `unclaim` · `transfer` · `priority` · `status` | Staff assignment and review status |
+| `/ticket info` · `transcript` · `note` · `list` | Staff tools; notes are internal only |
+| `/ticket panel` · `settings` | Publish or update the panel; configure the system |
+| `/add user:` · `/remove user:` · `/close` | Short forms from the reference workflow |
 
----
+### Voice channels
 
-## Guard nasıl karar verir?
+| Command | Description |
+|---|---|
+| `/voice lock` · `unlock` · `hide` · `show` | Control access to your channel |
+| `/voice rename` · `limit` | Channel name and user limit |
+| `/voice permit` · `unpermit` · `reject` · `unblock` | Per-member access |
+| `/voice kick` | Disconnects a member from your channel only, not from the server |
+| `/voice pull` | Move a member from another voice channel into yours |
+| `/voice transfer` · `claim` | Hand over or claim ownership |
+| `/voice info` · `panel` · `close` | Channel details, your private control panel, closing the channel |
+| `/voice hub` | Staff only: the persistent control panel channel |
 
-```
-Gateway olayı ─► Denetim kaydı eşleştirme ─► Normalleştirme ─► Sorumlu doğrulama
-   ─► Güvenilir kontrolü ─► Eşik değerlendirme ─► Risk sınıflandırma
-   ─► Veritabanına kayıt ─► Koruma politikası ─► İzleme │ Uyarı │ Aktif
-                                                     └► Rol görüntüsü ─► Rol alma ─► Olay raporu
-```
+### Moderation
 
-**Otomatik rol alma için aşağıdakilerin hepsi sağlanmalıdır:**
+Every action records a numbered case with the moderator, target, reason, timestamp and duration, and logs it to `#moderation-logs`.
 
-- Sorumlu kişi, eşleşen bir denetim kaydıyla **doğrulanmış** olmalı. Belirsiz ya da bulunamayan kayıtlarda olay "doğrulanmadı" olarak loglanır ve yaptırım uygulanmaz.
-- Kişi sunucu sahibi değil, güvenilir listede değil ve güvenilir bir role sahip değil.
-- İşlemi yapan Biri değil. Biri'nin kendi işlemleri (oda açma/silme, log kanalları) her zaman hariç tutulur.
-- Modül açık, kritik eşik aşılmış, mod **Aktif** ve modülde otomatik rol alma açık.
-- Aynı kişi için bekleme süresi içinde açılmış bir olay yok. Aynı saldırı iki kez cezalandırılmaz.
+| Command | Description |
+|---|---|
+| `/ban` | Optional confirmation step (setting) |
+| `/unban` · `/kick` · `/timeout` · `/untimeout` | Member actions |
+| `/warn` · `/warnings` | View warnings or clear one by case number |
+| `/clear` · `/slowmode` · `/lock` · `/unlock` · `/nuke` | Channel actions; `/nuke` asks for confirmation |
+| `/userinfo` · `/serverinfo` · `/roleinfo` · `/channelinfo` | Information |
+| `.permaban` · `.unpermaban` · `.permabans` | Permanent ban list: the member is re-banned if the ban is lifted another way |
+| `.suspect` · `.unsuspect` · `.suspects` | Media cleanup list |
+| `.pull @user` | Prefix form of `/voice pull` |
 
-**Eşleştirme:** Birincil kaynak `guildAuditLogEntryCreate` olayıdır. Bir kanal silindiğinde eşleşen kayıt gelmezse kısa bir beklemeden sonra denetim kaydı sorgulanır. Eşleştirme sunucu, işlem türü, hedef kimliği ve zaman damgasına göre yapılır; "en son kayıt" körü körüne kullanılmaz. Aynı hedef için farklı kişilere ait kayıtlar varsa olay **belirsiz** sayılır. Aynı sunucu ve işlem türü için eşzamanlı sorgular tek API isteğinde birleştirilir.
+Role hierarchy is validated before every action. Nobody can moderate the server owner, administrators (unless they are the owner), members with an equal or higher role, or Ocean itself.
 
-**Rol alma:** Önce kullanıcının tüm rolleri kaydedilir. Ardından botun yönetebildiği roller tek istekle alınır. Bu istek başarısız olursa roller tek tek alınır. Botun üstündeki roller ve entegrasyon (managed) rolleri olduğu gibi kalır. Rapor neyin alınıp neyin alınamadığını nedeniyle birlikte dürüstçe gösterir. Veritabanı erişilemezse koruma yine uygulanır ve alınan rol kimlikleri Discord raporuna yazılır.
+### Auto Guard
 
-**İade:** `/guard-iade` kayıtlı görüntüyü gösterir. "Güvenli iade" yalnızca yetkisiz rolleri geri verir. Yönetici gibi yetkili roller yalnızca "Yetkili Roller Dahil" düğmesiyle ve bilinçli onayla iade edilir. Silinmiş ya da botun veremediği roller atlanır.
+| Command | Description |
+|---|---|
+| `/guard setup` · `enable` · `disable` · `status` · `logs` | Setup, on/off, status and recent events |
+| `/guard restore` | Give back roles removed by Auto Guard |
+| `/guard whitelist add` · `remove` · `list` | Trusted users, bots and roles |
+| `/guard managers add` · `remove` · `list` | Who may manage Auto Guard; server owner only |
+| `/guard settings mode` · `threshold` · `module` · `notifications` · `automod` | Configuration |
 
----
+### Administration
 
-## Üretim ortamı
+| Command | Description |
+|---|---|
+| `/auto-setup` | Build the record label server |
+| `/setup status` · `repair` · `preview` · `module` · `sync` · `export` · `import` | Maintain Ocean resources |
+| `/settings` | Interactive configuration panel for every module; changes are saved immediately |
+| `/rules publish` · `edit` · `preview` · `reset` · `sync` · `settings` | The rules panel |
+| `/announcement create` | Private preview before publishing; no mass mentions without explicit selection and confirmation |
+| `/giveaway create` · `end` · `cancel` · `reroll` · `list` | Free-entry giveaways |
+| `/playlist add` · `remove` · `list` · `panel` | Spotify, Apple Music, YouTube Music, SoundCloud, Deezer, TIDAL and more |
+
+## Modules
+
+### Demo tickets
+
+1. **Creating a ticket.** The permanent panel in `#🎫・tickets` has a **📩 Create Ticket** button. A click:
+   - checks that the module is enabled, then the active ticket limit (default 1) and the cooldown;
+   - allocates a persistent number such as `ticket-0001` atomically, so it never repeats or resets;
+   - creates a private channel with explicit permission overwrites;
+   - posts the welcome message (with **🔒 Close** and an optional **Demo Details** form);
+   - sends the member a private link to the ticket.
+2. **Permissions.** `@everyone` is denied. The owner and added collaborators can read and post, but can never manage the channel. Management and A&R can always see tickets; access for Support and Moderators is configurable.
+3. **Collaborators.** The owner can add and remove collaborators (configurable). Collaborators cannot add people, close the ticket or change its status.
+4. **Demo links.** Ocean records demo links (SoundCloud, Google Drive, Dropbox, other HTTPS links) and audio attachments posted in the ticket as text only. **Nothing is downloaded or opened.**
+5. **Closing.** Closing asks for confirmation; staff can also add a reason. Ocean then:
+   - locks the channel;
+   - generates an HTML transcript (`ocean-ticket-0042.html`) and saves it;
+   - logs the ticket ID, owner, assigned staff, open and close times, closing staff member, reason and final status to `#ticket-logs`;
+   - notifies the owner;
+   - archives the channel (staff only) or deletes it, depending on settings. A channel is never deleted unless the transcript was saved.
+
+### A&R review
+
+Each new ticket posts a summary to `#demo-review` with **Open Ticket**, **Claim** and **Review** buttons. The review panel offers:
+
+- Accept Demo, Request Changes, Reject Demo and Mark Under Review
+- Transfer Assignment and Add Internal Note
+
+The statuses are New Submission, Under Review, Awaiting Response, Changes Requested, Accepted, Rejected and Closed.
+
+Internal notes are stored separately and never posted in artist-visible channels or transcripts. An acceptance is only an A&R review decision; the artist notice states that it is not a recording, licensing, royalty or distribution agreement.
+
+### Rules, welcome, statistics and boosts
+
+- **Rules:** one cohesive white embed with the official Ocean ruleset. Ocean validates Discord's 4,096 and 6,000 character limits, and splits longer rulesets into the minimum number of embeds while keeping each heading with its rules. Ocean only edits messages it stored itself; a deleted rules message is recreated by `/rules sync` or `/setup repair`.
+- **Welcome:** a minimal embed using the template variables `{server.name}`, `{member.mention}`, `{member.name}`, `{member.count}`, `{rules.channel}` and `{tickets.channel}`. Options include the Member role, an avatar, a banner and leave messages. Welcome DMs are off by default.
+- **Statistics:** join and leave events trigger a debounced, rate-limit-aware queue that renames a channel at most once per 6 minutes, and only when the number changed. A reconciliation runs at a configurable interval and at startup.
+- **Boosts:** each boost is stored as member plus boost start time, so repeated member updates never announce the same boost twice. An optional booster role can be assigned.
+
+### Temporary voice channels
+
+Joining **➕・Create Channel** creates `{username}'s Channel` (configurable), makes the member its owner and moves them in. Each new channel's own chat receives a private control panel with these buttons:
+
+- Lock, Hide and Users
+- Rename / Limit, Transfer and Close
+
+Empty channels are deleted after a grace period. Ownership passes automatically when the owner leaves. Everything is reconciled after a restart.
+
+### Auto Guard
+
+- **Anti-nuke:** watches mass channel and role deletion or creation, permission escalation, mass bans and kicks, webhook abuse, bot additions and critical server setting changes, using audit-log attribution.
+- **Message protection:** checks for mass mentions, message spam, repeated messages, invite links, phishing and look-alike links, plus configurable blocked domains, and detects join raids.
+- **Modes:** Monitor, Alert and Active. Active mode removes roles only from *verified* executors and requires explicit confirmation. Removed roles are snapshotted and can be restored with `/guard restore`.
+- **Message actions:** the default is **log only**. Deleting the message or a temporary timeout are opt-in, and permanent punishments are never applied automatically.
+- **Exemptions:** bots, webhooks, staff, trusted roles and whitelisted members are ignored, which prevents moderation loops with other bots.
+- **Evidence:** every event is stored with its evidence and the action taken.
+
+## Data, security and privacy
+
+- **Isolation:** every query is scoped by guild ID, and every guild has separate configuration and records.
+- **Transactions:** sensitive multi-step operations run in serializable transactions with bounded retries. These include ticket numbers with the active limit, and moderation case numbers.
+- **Compare-and-set:** state changes such as close, reopen, giveaway end and voice ownership transfer can't run twice.
+- **Restart-safe interactions:** custom IDs are stable (`ocean:<module>:…`) and routed centrally, so panels keep working after restarts. Buttons published by Biri (`biri:…`) are still accepted.
+- **Transcripts:** all user content is escaped, the Content-Security-Policy forbids scripts, and only `https` links are kept. Transcripts are posted to the staff-only `#ticket-logs` channel or sent privately to staff via `/ticket transcript`. They are never published at a public URL. Retention is configurable (default 365 days).
+- **Exports:** `/setup export` contains settings only. It never includes tokens, credentials, ticket conversations or server-specific IDs.
+- **Logging:** logs avoid message content (unless message logs are explicitly enabled) and never contain secrets; the logger redacts tokens and database URLs.
+
+### Database entities
+
+`GuildSettings`, `GuildResource`, `GuildCounter`, `Ticket`, `TicketMember`, `TicketEvent`, `TicketNote`, `TicketTranscript`, `ModerationCase`, `Giveaway`, `GiveawayEntry`, `Playlist` and `BoostRecord`. They sit alongside the existing tables for temporary voice channels, Auto Guard, logs, the command audit log, the permanent ban list and the suspect list.
+
+The migration is `prisma/migrations/20261204000000_ocean`.
+
+## Testing
 
 ```bash
-npm ci                      # postinstall Prisma istemcisini oluşturur
-npm run db:migrate:deploy   # migration'ları uygula
-npm run build               # TypeScript → dist/
-NODE_ENV=production npm start
+npm test                  # unit and behaviour tests (in-memory repositories, Discord fakes)
+npm run test:integration  # real Prisma repositories against an isolated SQLite database
+npm run typecheck
+npm run build
 ```
 
-- Uzun süreli çalıştırma için **PM2** (`pm2 start dist/index.js --name biri`) ya da bir **systemd** servisi kullanın.
-- `HEALTH_PORT=8080` ayarlanırsa `GET /health` adresi bot ve veritabanı durumunu JSON olarak döner. Durum `ok` ise 200, değilse 503 döner.
-- `SIGINT`/`SIGTERM` sinyallerinde zamanlayıcılar durdurulur, bekleyen loglar gönderilir, Discord ve veritabanı bağlantıları kapatılır.
-- Loglar Pino ile JSON formatında yazılır. Geliştirmede `pino-pretty` ile renkli gösterilir.
+### Automated
 
-### Dokploy ile yayınlama
+- Setup on a clean server, on an existing server, and run repeatedly without duplicates
+- Missing-permission reporting, missing role and channel recovery, preview mode, staff privacy
+- Ticket creation, concurrent creation, duplicate prevention, cooldown, persistence across restarts
+- Collaborators, unauthorized access, claiming and transfer, accept and reject, private notes
+- Closing with archive or delete, transcript escaping, reopening, restart reconciliation
+- Giveaway entries, a single end, and recovery after a restart
+- Voice channel creation, ownership transfer and claim, cleanup, locked rooms
+- Statistics rate limiting, boost de-duplication, moderation hierarchy checks
+- Auto Guard thresholds and false-positive cases
+- Cross-server isolation, full English localization and absence of Biri branding
+- Command definition limits, and `/help` visibility per role
 
-Projede hazır bir `Dockerfile` var. Konteyner açılırken önce `prisma migrate deploy` ile veritabanı tablolarını kurar/günceller, ardından botu başlatır.
+### Requires a real Discord test server
 
-1. **Project** oluşturun → **Create Service → Database → PostgreSQL**. Deploy edin ve **Internal Connection URL** değerini kopyalayın.
-2. Aynı projede **Create Service → Application** oluşturun. Kaynak olarak GitHub deposunu ve dalı seçin. **Build Type: Dockerfile** (yol `Dockerfile`, context `.`).
-3. **Environment** sekmesine şunları girin: `NODE_ENV=production`, `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DATABASE_URL` (1. adımdaki dahili adres), `AUTO_DEPLOY_COMMANDS=true`.
-4. Domain veya port gerekmez; Biri bir web sitesi değildir. **Deploy** edin.
-5. **Logs** sekmesinde `Veritabanı bağlantısı kuruldu`, `Slash komutları kaydedildi` ve `Biri hazır` satırlarını görmelisiniz.
-6. **Replica sayısını 1'de tutun.** Eşik sayaçları bellek içindedir.
-7. Güncelleme için GitHub'a push edip **Redeploy** yapın ya da Auto Deploy'u açın. Migration'lar otomatik uygulanır.
+These depend on live gateway or REST behaviour that the fakes approximate:
 
----
+- Real channel and role ordering
+- Discord's rename rate limits
+- CDN attachment links in transcripts
+- Interaction token timing during long setups
+- Privileged intent negotiation
+- Audit-log timing for Auto Guard attribution
 
-## Testler
+## Upgrading from Biri
 
-```bash
-npm test             # 121 test
-npm run typecheck    # kaynak + test tip kontrolü
-npm run check        # ikisi birden
-```
+1. Deploy the new version. The migration only adds tables.
+2. Run `/auto-setup`. Existing temporary voice channels, the Create Channel channel and log channels are detected:
+   - legacy Turkish names such as `➕・Oda Oluştur` and `🔊 BİRİ SES ODALARI` are adopted and renamed;
+   - legacy log channels are re-pointed to the new shared Staff log channels and listed in the report, but never deleted.
+3. The commands have been regrouped:
 
-Testler Discord API'sini taklit eder (`tests/fakes`). Rol hiyerarşisi, yönetilen roller, izinler ve ses bağlantıları gerçekçi şekilde modellenir. Kapsanan senaryolar:
+   | Biri command | Ocean command |
+   |---|---|
+   | `/kilit`, `/ac`, `/gizle` and the other voice commands | `/voice …` |
+   | `/guard-*` | `/guard …` |
+   | `/kur` | `/auto-setup` or `/setup repair` |
+   | `/yardim` | `/help` |
+   | `.yargi`, `.unyargı`, `.yargılar` | `.permaban`, `.unpermaban`, `.permabans` |
+   | `.şüpheli` and its variants | `.suspect` and its variants |
+   | `.sese-cek` | `.pull` |
 
-eşzamanlı oda oluşturma · sahibin ayrılması · otomatik oda silme ve iptali · sahiplik devri (eşzamanlı devirde tek kazanan) · yetkisiz oda yönetimi · `/at` komutunun yalnızca sesten çıkarması · oda yetkilerinin sunucu geneli yetki vermemesi · eşik tespiti · güvenilir ve sahip muafiyeti · belirsiz denetim kaydı · yanlış alarm önleme · Biri'nin kendi işlemleri · toplu kanal ve rol silme · otomatik rol alma · hiyerarşi kaynaklı kısmi başarısızlık · rol iadesi · yeniden başlatma sonrası kurtarma · eksik yetkiler · tekrarlanan denetim olayları · çoklu sunucu izolasyonu · veritabanı kesintisi · log kanalı kurtarma döngüsü koruması
+4. `YARGI_ALLOWED_USER_IDS` is still read, but rename it to `PERMABAN_ALLOWED_USER_IDS`. Operator IDs are no longer hard-coded: set `BOT_OWNER_IDS`.
 
----
+## Known limitations
 
-## Mimari
-
-```
-src/
-├── commands/          voice/ · guard/ · admin/  (32 slash komutu)
-├── components/        Panel düğmeleri, menüler, modallar, onay ekranları
-├── events/            voice/ · guild/ · security/  (gateway olay işleyicileri)
-├── modules/
-│   ├── tempVoice/     TempVoiceService (yaşam döngüsü), RoomManager (işlemler),
-│   │                  roomPermissions (izin hesaplama), roomNaming, panel
-│   ├── guard/
-│   │   ├── detectors/     Modül başına denetim kaydı dedektörleri, ThresholdTracker
-│   │   ├── attribution/   AuditLogCorrelator
-│   │   ├── policies/      ProtectionPolicy
-│   │   ├── enforcement/   RoleStripper, IncidentManager
-│   │   ├── recovery/      RoleRestorer
-│   │   └── SecurityEventProcessor, GuardService, GuardReporter, TrustService
-│   └── logging/       LogChannelService (kur/kurtar), LogDispatcher (hız sınırlı toplu gönderim)
-├── services/          SelfActionRegistry, Cooldown, Health, komut kaydı
-├── database/          Prisma istemcisi ve repository'ler
-├── core/              Bağımlılık konteyneri (createApp)
-└── index.ts           Başlatma ve düzgün kapatma
-prisma/                schema.prisma + migrations/ (PostgreSQL)
-tests/                 Vitest senaryoları ve Discord taklitleri
-```
-
-Veritabanı tabloları: `GuildConfig`, `TempVoiceConfig`, `TempVoiceRoom`, `RoomMemberRestriction`, `RoomAllowedMember`, `GuardConfig`, `GuardModuleConfig`, `TrustedExecutor`, `GuardManager`, `SecurityEvent`, `SecurityIncident`, `SecurityIncidentRoleSnapshot`, `LogChannelConfig`, `CommandAuditLog`.
-
----
-
-## Sorun giderme
-
-| Belirti | Çözüm |
-|---|---|
-| Komutlar görünmüyor | `DEV_GUILD_ID` ayarlayın ya da global kayıt için bekleyin. `npm run deploy-commands` çalıştırın. |
-| `Ortam değişkenleri geçersiz` | `.env` içindeki eksik veya hatalı alanlar hatada listelenir. |
-| Oda oluşmuyor | Sistem log kanalına bakın. Genelde *Kanalları Yönet*, *Rolleri Yönet* veya *Üyeleri Taşı* izni eksiktir. |
-| Guard rol alamıyor | Biri rolünü rol listesinde yukarı taşıyın. `/guard-durum` ile uyarılara bakın. |
-| Olaylar "doğrulanmadı" görünüyor | Bota *Denetim Kaydını Görüntüle* izni verin. |
-| SQLite `Unable to open the database file` | `DATABASE_URL=file:./dev.db` kullanın (yol `prisma/sqlite/` klasörüne göredir). |
-| `Prisma` sağlayıcı uyuşmazlığı | PostgreSQL için `npm run db:generate`, SQLite için `npm run db:sqlite` çalıştırın. |
-
----
-
-## Bilinen sınırlar
-
-- Eşik sayaçları ve zamanlayıcılar **bellek içindedir** ve tek işlem (tek shard) için tasarlanmıştır. Her sunucu yalnızca bir shard'a bağlı olduğundan sharding ile de doğru çalışır. Ancak aynı sunucuyu dinleyen iki ayrı bot süreci çalıştırmayın. Kalıcı kayıtlar ve tekrar önleme veritabanındadır.
-- Discord, webhook üzerinden gönderilen mesajlar için güvenilir bir "gönderen kişi" sağlamaz. Biri yalnızca webhook **yönetim** işlemlerini (oluşturma/düzenleme/silme) değerlendirir.
-- Botun rolünün üzerindeki rollere ve sunucu sahibine Discord gereği yaptırım uygulanamaz. Bu durumlar raporda açıkça belirtilir ve yöneticilere iletilir.
-- Kanal adı değişikliği Discord tarafından kanal başına 10 dakikada 2 kez ile sınırlıdır.
+- **Logo:** no official Ocean logo is bundled. Set `OCEAN_LOGO_URL` to show it in the embed author, thumbnail and footer fields.
+- **Statistics:** they need the Server Members intent for accurate human and bot counts. For servers above 25,000 members the bot count comes from the member cache.
+- **Transcripts:** attachment links point to Discord's CDN, which signs them and expires them after a while; transcripts keep the file name and size.
+- **Archive category:** when the archive category reaches Discord's 50-channel limit, closed tickets stay in place (still locked and staff-only) until the category is cleaned up.
+- **Large rulesets:** the `/rules edit` modal holds up to 4,000 characters; use `/rules edit file:` for longer rulesets.
+- **Voice settings:** emptying delay, ownership grace, channels per member and default limit are stored with the voice system. Moving the Create Channel requires `/setup repair`.

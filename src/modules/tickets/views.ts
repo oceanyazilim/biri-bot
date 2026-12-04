@@ -3,7 +3,6 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ModalBuilder,
-  StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   UserSelectMenuBuilder,
@@ -256,15 +255,6 @@ export function buildTransferPicker(ticketId: string) {
       ),
     ],
   };
-}
-
-export function buildStatusSelect(ticketId: string) {
-  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId(customId('review', 'status', ticketId))
-      .setPlaceholder('Set status')
-      .addOptions(TICKET_STATUSES.map((status) => ({ label: STATUS_LABELS[status], value: status }))),
-  );
 }
 
 /** Artist-visible decision notice. Internal notes are never included. */
