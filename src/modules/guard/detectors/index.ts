@@ -9,7 +9,7 @@ import { detectWebhook } from './webhookDetector';
 
 export type { AuditEntryLike, DetectorContext } from './types';
 
-/** Maps every audit action Biri Guard watches to its detector. */
+/** Maps every audit action Ocean Auto Guard watches to its detector. */
 export const DETECTORS: Partial<Record<AuditLogEvent, Detector>> = {
   [AuditLogEvent.ChannelDelete]: detectChannelDelete,
   [AuditLogEvent.ChannelCreate]: detectChannelCreate,

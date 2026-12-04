@@ -15,8 +15,8 @@ export interface LogAvailability {
 /**
  * Writes every administrative action from the audit log to the matching log
  * channel. Independent of Guard: logs flow even when Guard is off or a module
- * is disabled. Biri's own actions are skipped (they are logged by the feature
- * that performed them, e.g. temp rooms → ses-log, `/ban` and `.yargi` → üye-log).
+ * is disabled. Ocean's own actions are skipped (they are logged by the feature
+ * that performed them, e.g. temp rooms, `/ban` and `.permaban`).
  */
 export class AuditLogFeed {
   constructor(
@@ -38,7 +38,7 @@ export class AuditLogFeed {
       this.sink.enqueue(guild.id, item.kind, item.embed);
       return true;
     } catch (error) {
-      this.logger.warn({ err: error, guildId: guild.id, action: entry.action }, 'Denetim kaydı loglanamadı');
+      this.logger.warn({ err: error, guildId: guild.id, action: entry.action }, 'Failed to log audit log entry');
       return false;
     }
   }

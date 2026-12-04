@@ -3,6 +3,7 @@ import { RoomManager } from '../../src/modules/tempVoice/RoomManager';
 import { TempVoiceService } from '../../src/modules/tempVoice/TempVoiceService';
 import { SelfActionRegistry } from '../../src/services/SelfActionRegistry';
 import { createSilentLogger } from '../../src/utils/logger';
+import { TEMP_VOICE_CATEGORY_NAME, TEMP_VOICE_CREATOR_NAME } from '../../src/config/constants';
 import { asDiscord, FakeGuild, type FakeMember, type FakeVoiceChannel } from './discord';
 import { createMemoryRepositories } from './memoryRepositories';
 
@@ -17,8 +18,8 @@ export interface VoiceHarnessOptions {
 export async function createVoiceHarness(options: VoiceHarnessOptions = {}) {
   const repos = options.repos ?? createMemoryRepositories();
   const guild = options.guild ?? new FakeGuild();
-  const category = guild.addCategory('🔊 BİRİ SES ODALARI');
-  const creator = guild.addVoiceChannel('➕・Oda Oluştur', category.id);
+  const category = guild.addCategory(TEMP_VOICE_CATEGORY_NAME);
+  const creator = guild.addVoiceChannel(TEMP_VOICE_CREATOR_NAME, category.id);
   await repos.tempVoice.upsertConfig(guild.id, {
     categoryId: category.id,
     creatorChannelId: creator.id,
@@ -42,7 +43,7 @@ export async function createVoiceHarness(options: VoiceHarnessOptions = {}) {
   const createRoom = async (member: FakeMember): Promise<FakeVoiceChannel> => {
     await move(member, creator.id);
     const channel = member.voice.channel;
-    if (!channel || channel.id === creator.id) throw new Error('oda oluşturulmadı');
+    if (!channel || channel.id === creator.id) throw new Error('room was not created');
     return channel;
   };
 

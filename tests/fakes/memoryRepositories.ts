@@ -152,7 +152,7 @@ export class MemoryGuardRepository implements GuardRepository {
   failWrites = false;
 
   private guardWrite() {
-    if (this.failWrites) throw new Error('veritabanı erişilemiyor');
+    if (this.failWrites) throw new Error('database unavailable');
   }
 
   async getConfig(guildId: string) {

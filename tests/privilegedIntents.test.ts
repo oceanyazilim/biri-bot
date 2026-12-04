@@ -12,7 +12,7 @@ describe('privileged intents', () => {
     expect(await fetchPrivilegedIntents('t', respond({ flags }))).toEqual({ messageContent: true, guildMembers: false });
     expect(await fetchPrivilegedIntents('t', respond({ flags: ApplicationFlags.GatewayGuildMembers }))).toEqual({ messageContent: false, guildMembers: true });
     expect(await fetchPrivilegedIntents('t', respond({}, false))).toBeNull();
-    expect(await fetchPrivilegedIntents('t', vi.fn(async () => Promise.reject(new Error('ağ'))) as unknown as typeof fetch)).toBeNull();
+    expect(await fetchPrivilegedIntents('t', vi.fn(async () => Promise.reject(new Error('network'))) as unknown as typeof fetch)).toBeNull();
   });
 
   it('turns off only the features whose intent is missing (the 4014 crash from production)', () => {
@@ -25,7 +25,7 @@ describe('privileged intents', () => {
   it('turns off prefix commands and message logs without Message Content', () => {
     const { env, warnings } = fitToPrivilegedIntents(all, { messageContent: false, guildMembers: true });
     expect(env).toMatchObject({ ENABLE_PREFIX_COMMANDS: false, ENABLE_MESSAGE_LOGS: false, ENABLE_GUILD_MEMBERS_INTENT: true });
-    expect(warnings[0]).toContain('.yargi');
+    expect(warnings[0]).toContain('Message Content Intent');
   });
 
   it('changes nothing and stays quiet when everything needed is enabled', () => {

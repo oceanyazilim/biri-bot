@@ -13,6 +13,8 @@ import {
 } from 'discord.js';
 import {
   COLORS,
+  LEGACY_TEMP_VOICE_CATEGORY_NAMES,
+  LEGACY_TEMP_VOICE_CREATOR_NAMES,
   MAX_ROOM_OVERWRITES,
   TEMP_VOICE_CATEGORY_NAME,
   TEMP_VOICE_CREATOR_NAME,
@@ -28,7 +30,7 @@ import type { Logger } from '../../utils/logger';
 import { TimerRegistry } from '../../utils/timers';
 import { brandEmbed } from '../logging/embeds';
 import { JoinTracker, pickSuccessor } from './JoinTracker';
-import { buildEntryRequestButtons, buildHubPanel, HUB_CHANNEL_NAME, LEGACY_HUB_CHANNEL_NAMES } from './panel';
+import { buildEntryRequestButtons, buildHubPanel, buildRoomWelcome, HUB_CHANNEL_NAME, LEGACY_HUB_CHANNEL_NAMES } from './panel';
 import { buildRoomName } from './roomNaming';
 import { computeRoomOverwrites, toOverwriteOptions, type BaseOverwrite, type RoomPermissionState } from './roomPermissions';
 
@@ -63,18 +65,18 @@ export type TransferResult =
   | { ok: true; previousOwnerId: string; newOwnerId: string }
   | { ok: false; reason: 'NO_ROOM' | 'OWNER_CHANGED' | 'NOT_IN_ROOM' | 'SAME_OWNER' };
 
-/** How long a `/sese-cek` pass stays valid; the move itself takes well under a second. */
+/** How long a `/voice pull` pass stays valid; the move itself takes well under a second. */
 const ENTRY_PASS_TTL_MS = 30_000;
 const INTRUDER_WARNING_COOLDOWN_MS = 15_000;
-/** The warning (with the owner's İzin Ver / Reddet buttons) removes itself after this delay. */
+/** The warning (with the owner's Allow / Deny buttons) removes itself after this delay. */
 export const INTRUDER_WARNING_TTL_MS = 60_000;
 
 const REQUIRED_VOICE_PERMISSIONS: Array<[bigint, string]> = [
-  [PermissionFlagsBits.ManageChannels, 'Kanalları Yönet'],
-  [PermissionFlagsBits.ManageRoles, 'Rolleri Yönet'],
-  [PermissionFlagsBits.MoveMembers, 'Üyeleri Taşı'],
-  [PermissionFlagsBits.ViewChannel, 'Kanalları Görüntüle'],
-  [PermissionFlagsBits.Connect, 'Bağlan'],
+  [PermissionFlagsBits.ManageChannels, 'Manage Channels'],
+  [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
+  [PermissionFlagsBits.MoveMembers, 'Move Members'],
+  [PermissionFlagsBits.ViewChannel, 'View Channels'],
+  [PermissionFlagsBits.Connect, 'Connect'],
 ];
 
 /**
@@ -91,7 +93,7 @@ export class TempVoiceService {
   private readonly roomLocks = new KeyedMutex();
   private readonly creationSlots: KeyedSemaphore;
   private readonly permissionWarnings = new BoundedTtlMap<string, true>(1_000, 10 * 60 * 1000);
-  /** One-time entry passes into locked rooms, granted by `/sese-cek` just before the bot moves someone in. */
+  /** One-time entry passes into locked rooms, granted by `/voice pull` just before the bot moves someone in. */
   private readonly entryPasses = new BoundedTtlMap<string, true>(5_000, ENTRY_PASS_TTL_MS);
   /** Limits the chat warning for repeated join attempts; the disconnect itself always happens. */
   private readonly intruderWarnings = new BoundedTtlMap<string, true>(5_000, INTRUDER_WARNING_COOLDOWN_MS);
@@ -104,7 +106,7 @@ export class TempVoiceService {
     options: { creationConcurrency: number },
   ) {
     this.creationSlots = new KeyedSemaphore(options.creationConcurrency);
-    this.timers = new TimerRegistry((key, error) => this.logger.error({ err: error, key }, 'Geçici oda zamanlayıcısı hata verdi'));
+    this.timers = new TimerRegistry((key, error) => this.logger.error({ err: error, key }, 'Temp voice timer failed'));
   }
 
   setLogSink(sink: VoiceLogSink): void {
@@ -146,19 +148,25 @@ export class TempVoiceService {
           break;
         }
       }
+      const categoryNames = [TEMP_VOICE_CATEGORY_NAME, ...LEGACY_TEMP_VOICE_CATEGORY_NAMES];
       category ??=
         guild.channels.cache.find(
-          (channel): channel is CategoryChannel =>
-            channel.type === ChannelType.GuildCategory && channel.name === TEMP_VOICE_CATEGORY_NAME,
-        ) ?? null;
+          (channel): channel is CategoryChannel => channel.type === ChannelType.GuildCategory && channel.name === TEMP_VOICE_CATEGORY_NAME,
+        ) ??
+        guild.channels.cache.find(
+          (channel): channel is CategoryChannel => channel.type === ChannelType.GuildCategory && categoryNames.includes(channel.name),
+        ) ??
+        null;
       if (!category) {
         category = await guild.channels.create({
           name: TEMP_VOICE_CATEGORY_NAME,
           type: ChannelType.GuildCategory,
-          reason: 'Biri geçici ses odaları kurulumu',
+          reason: 'Ocean temporary voice channel setup',
         });
         this.selfActions.register(guild.id, 'CHANNEL_CREATE', category.id);
         createdCategory = true;
+      } else {
+        await this.renameLegacy(guild, category, LEGACY_TEMP_VOICE_CATEGORY_NAMES, TEMP_VOICE_CATEGORY_NAME);
       }
 
       let creator: VoiceChannel | null = null;
@@ -168,22 +176,30 @@ export class TempVoiceService {
           (await guild.channels.fetch(existing.creatorChannelId).catch(() => null));
         if (channel?.type === ChannelType.GuildVoice) creator = channel;
       }
+      const creatorNames = [TEMP_VOICE_CREATOR_NAME, ...LEGACY_TEMP_VOICE_CREATOR_NAMES];
       creator ??=
         category.children.cache.find(
           (channel): channel is VoiceChannel => channel.type === ChannelType.GuildVoice && channel.name === TEMP_VOICE_CREATOR_NAME,
-        ) ?? null;
+        ) ??
+        category.children.cache.find(
+          (channel): channel is VoiceChannel => channel.type === ChannelType.GuildVoice && creatorNames.includes(channel.name),
+        ) ??
+        null;
       if (!creator) {
         creator = await guild.channels.create({
           name: TEMP_VOICE_CREATOR_NAME,
           type: ChannelType.GuildVoice,
           parent: category.id,
-          reason: 'Biri oda oluşturma kanalı',
+          reason: 'Ocean create-channel lobby',
         });
         this.selfActions.register(guild.id, 'CHANNEL_CREATE', creator.id);
         createdCreator = true;
-      } else if (creator.parentId !== category.id) {
-        this.selfActions.register(guild.id, 'CHANNEL_UPDATE', creator.id);
-        await creator.setParent(category.id, { lockPermissions: true });
+      } else {
+        if (creator.parentId !== category.id) {
+          this.selfActions.register(guild.id, 'CHANNEL_UPDATE', creator.id);
+          await creator.setParent(category.id, { lockPermissions: true });
+        }
+        await this.renameLegacy(guild, creator, LEGACY_TEMP_VOICE_CREATOR_NAMES, TEMP_VOICE_CREATOR_NAME);
       }
 
       const config = await this.repo.upsertConfig(guild.id, {
@@ -198,6 +214,20 @@ export class TempVoiceService {
       const panel = await this.ensurePanel(guild, config, { create: options.panel ?? true });
       return { config: this.configs.get(guild.id) ?? config, createdCategory, createdCreator, panel };
     });
+  }
+
+  /** Channels from earlier versions carry an old name; they are ours, so they get the current one. */
+  private async renameLegacy(
+    guild: Guild,
+    channel: { id: string; name: string; setName(name: string, reason?: string): Promise<unknown> },
+    legacyNames: readonly string[],
+    name: string,
+  ): Promise<void> {
+    if (!legacyNames.includes(channel.name)) return;
+    this.selfActions.register(guild.id, 'CHANNEL_UPDATE', channel.id);
+    await channel
+      .setName(name, 'Ocean: channel moved to its new name')
+      .catch((error: unknown) => this.logger.warn({ err: error, guildId: guild.id, channelId: channel.id }, 'Could not rename legacy channel'));
   }
 
   /**
@@ -225,9 +255,9 @@ export class TempVoiceService {
             name: HUB_CHANNEL_NAME,
             type: ChannelType.GuildText,
             parent: category?.id ?? null,
-            topic: 'Geçici ses odanı buradaki düğmelerle yönet: kilitle, gizle, limit, at, engelle, devret, kapat.',
+            topic: 'Manage your temporary voice channel with the buttons here: lock, hide, limit, kick, block, transfer, close.',
             permissionOverwrites: this.panelOverwrites(guild, category),
-            reason: 'Biri oda kontrol paneli',
+            reason: 'Ocean voice channel control panel',
           });
           this.selfActions.register(guild.id, 'CHANNEL_CREATE', channel.id);
           created = true;
@@ -236,8 +266,8 @@ export class TempVoiceService {
       if (!channel) return { channelId: null, created: false, error: null };
       // Channels from earlier versions get the current name; a name chosen by the server is kept.
       if (LEGACY_HUB_CHANNEL_NAMES.includes(channel.name)) {
-        await channel.setName(HUB_CHANNEL_NAME, 'Biri: yönetim kanalı yeni adına taşındı').catch((error: unknown) =>
-          this.logger.warn({ err: error, guildId: guild.id }, 'Yönetim kanalı yeniden adlandırılamadı'),
+        await channel.setName(HUB_CHANNEL_NAME, 'Ocean: panel channel moved to its new name').catch((error: unknown) =>
+          this.logger.warn({ err: error, guildId: guild.id }, 'Could not rename panel channel'),
         );
       }
 
@@ -251,7 +281,7 @@ export class TempVoiceService {
       this.configs.set(guild.id, { ...config, panelChannelId: channel.id, panelMessageId: message.id });
       return { channelId: channel.id, created, error: null };
     } catch (error) {
-      this.logger.warn({ err: error, guildId: guild.id }, 'Oda kontrol paneli kurulamadı');
+      this.logger.warn({ err: error, guildId: guild.id }, 'Could not set up the voice control panel');
       return { channelId: null, created: false, error: describeError(error) };
     }
   }
@@ -355,7 +385,7 @@ export class TempVoiceService {
 
   // ───────────────────────────── locked rooms ─────────────────────────────
 
-  /** Lets one member into a locked room once, for a bot move made by `/sese-cek`. */
+  /** Lets one member into a locked room once, for a bot move made by `/voice pull`. */
   grantEntryPass(channelId: string, userId: string): void {
     this.entryPasses.set(`${channelId}:${userId}`, true);
   }
@@ -367,8 +397,8 @@ export class TempVoiceService {
   /**
    * Whether a member may be in a locked room. Discord lets Administrators and the
    * server owner ignore channel permissions, so the lock is enforced here as well:
-   * only the owner, members with a personal Connect allow (`/izin-ver`, or inside
-   * when the room was locked) and members pulled in with `/sese-cek` may stay.
+   * only the owner, members with a personal Connect allow (`/voice permit`, or inside
+   * when the room was locked) and members pulled in with `/voice pull` may stay.
    */
   isAdmitted(room: TempVoiceRoom, channel: VoiceBasedChannel, member: GuildMember): boolean {
     if (!room.locked) return true;
@@ -397,13 +427,13 @@ export class TempVoiceService {
     let movedToCreator = false;
     try {
       if (creator) {
-        await member.voice.setChannel(creator, 'Biri: kilitli odaya izinsiz giriş, kendi odasına yönlendirildi');
+        await member.voice.setChannel(creator, 'Ocean: entered a locked channel without permission, moved to their own channel');
         movedToCreator = true;
       } else {
-        await member.voice.disconnect('Biri: kilitli odaya izinsiz giriş');
+        await member.voice.disconnect('Ocean: entered a locked channel without permission');
       }
     } catch (error) {
-      this.logger.warn({ err: error, channelId: channel.id, userId: member.id }, 'Kilitli odaya giren kullanıcı çıkarılamadı');
+      this.logger.warn({ err: error, channelId: channel.id, userId: member.id }, 'Could not remove member from locked channel');
       return false;
     }
 
@@ -415,13 +445,13 @@ export class TempVoiceService {
           content: `${userMention(member.id)} ${userMention(room.ownerId)}`,
           embeds: [
             brandEmbed(COLORS.critical)
-              .setTitle('Bu oda kilitli')
+              .setTitle('This Channel Is Locked')
               .setDescription(
-                `${userMention(member.id)}, bu odaya yalnızca oda sahibinin izin verdiği kişiler katılabilir.\n` +
-                  (movedToCreator ? 'Seni kendi özel odana yönlendirdim.\n' : '') +
-                  `${userMention(room.ownerId)}, aşağıdaki düğmelerle bu kişiyi odana alabilir ya da reddedebilirsin.`,
+                `${userMention(member.id)}, only members permitted by the channel owner can join this channel.\n` +
+                  (movedToCreator ? 'You have been moved to your own private channel.\n' : '') +
+                  `${userMention(room.ownerId)}, use the buttons below to let this member in or turn them away.`,
               )
-              .setFooter({ text: 'Biri • Bu mesaj 1 dakika sonra silinecek' }),
+              .setFooter({ text: 'Ocean • This message will be deleted in 1 minute' }),
           ],
           components: [buildEntryRequestButtons(channel.id, member.id)],
           allowedMentions: { users: [member.id, room.ownerId] },
@@ -436,9 +466,9 @@ export class TempVoiceService {
     this.log(
       guild.id,
       brandEmbed(COLORS.warning)
-        .setTitle('⛔ Kilitli Odaya İzinsiz Giriş')
-        .setDescription(`${userMention(member.id)}, ${channelMention(channel.id)} odasına izinsiz girdiği için ${
-          movedToCreator ? 'oda oluşturma kanalına yönlendirildi' : 'odadan çıkarıldı'
+        .setTitle('Unauthorized Entry to Locked Channel')
+        .setDescription(`${userMention(member.id)} entered ${channelMention(channel.id)} without permission and was ${
+          movedToCreator ? 'moved to the create-channel lobby' : 'disconnected'
         }.`),
     );
     return true;
@@ -463,7 +493,7 @@ export class TempVoiceService {
         const owned = this.roomsOwnedBy(guild.id, member.id).filter((room) => this.voiceChannel(guild, room.channelId));
         if (owned.length >= config.maxRoomsPerMember) {
           const existing = owned[0] ? this.voiceChannel(guild, owned[0].channelId) : null;
-          if (existing) await member.voice.setChannel(existing, 'Biri: mevcut odaya yönlendirme').catch(() => undefined);
+          if (existing) await member.voice.setChannel(existing, 'Ocean: moved to their existing channel').catch(() => undefined);
           return null;
         }
 
@@ -489,10 +519,10 @@ export class TempVoiceService {
             parent: category?.id ?? null,
             userLimit: config.defaultUserLimit,
             permissionOverwrites: toOverwriteOptions(computeRoomOverwrites(permissionState)),
-            reason: `Biri: ${member.user.tag} için geçici oda`,
+            reason: `Ocean: temporary voice channel for ${member.user.tag}`,
           });
         } catch (error) {
-          this.logger.warn({ err: error, guildId: guild.id, userId: member.id }, 'Geçici oda oluşturulamadı');
+          this.logger.warn({ err: error, guildId: guild.id, userId: member.id }, 'Could not create temporary voice channel');
           return null;
         }
         this.selfActions.register(guild.id, 'CHANNEL_CREATE', channel.id);
@@ -504,7 +534,7 @@ export class TempVoiceService {
             config.maxRoomsPerMember,
           );
         } catch (error) {
-          this.logger.error({ err: error, guildId: guild.id }, 'Geçici oda veritabanına yazılamadı; kanal geri alınıyor');
+          this.logger.error({ err: error, guildId: guild.id }, 'Could not store temporary voice channel; rolling back the channel');
           room = null;
         }
         if (!room) {
@@ -514,34 +544,24 @@ export class TempVoiceService {
         this.rooms.set(channel.id, room);
 
         try {
-          await member.voice.setChannel(channel, 'Biri: oda sahibini odasına taşı');
+          await member.voice.setChannel(channel, 'Ocean: move the owner into their channel');
           this.joins.join(channel.id, member.id);
         } catch {
           // The member left before being moved; the empty room is cleaned up normally.
           this.scheduleDeletion(guild, channel.id, config.emptyDeleteDelaySec * 1000);
         }
 
+        // The management panel goes into the new channel's text chat; its buttons re-check authorization.
+        const details = { memberCount: this.humanCount(channel), userLimit: channel.userLimit, blocked: [], allowed: [] };
         await channel
-          .send({
-            embeds: [
-              brandEmbed()
-                .setTitle('🔊 Biri • Odan Hazır!')
-                .setDescription('Sana özel ses odan oluşturuldu.')
-                .addFields(
-                  { name: 'Oda', value: name.replace(/^🔊・/, ''), inline: true },
-                  { name: 'Sahip', value: userMention(member.id), inline: true },
-                )
-                .setFooter({ text: 'Odanı yönetmek için /odam komutunu kullanabilirsin.' }),
-            ],
-            allowedMentions: { parse: [] },
-          })
+          .send({ ...buildRoomWelcome(room, channel, details), allowedMentions: { parse: [] } })
           .catch(() => undefined);
 
         this.log(
           guild.id,
           brandEmbed(COLORS.success)
-            .setTitle('🔊 Oda Oluşturuldu')
-            .setDescription(`${channelMention(channel.id)} odası ${userMention(member.id)} için oluşturuldu.`),
+            .setTitle('Voice Channel Created')
+            .setDescription(`${channelMention(channel.id)} was created for ${userMention(member.id)}.`),
         );
         return channel;
       }),
@@ -568,12 +588,12 @@ export class TempVoiceService {
   private warnMissingPermissions(guild: Guild, missing: string[]): void {
     if (this.permissionWarnings.has(guild.id)) return;
     this.permissionWarnings.set(guild.id, true);
-    this.logger.warn({ guildId: guild.id, missing }, 'Geçici oda için bot yetkileri eksik');
+    this.logger.warn({ guildId: guild.id, missing }, 'Bot is missing permissions for temporary voice channels');
     this.log(
       guild.id,
       brandEmbed(COLORS.warning)
-        .setTitle('⚠️ Eksik Yetki')
-        .setDescription(`Geçici oda oluşturulamadı. Botun şu yetkileri eksik: **${missing.join(', ')}**`),
+        .setTitle('Missing Permissions')
+        .setDescription(`A temporary voice channel could not be created. Ocean is missing: **${missing.join(', ')}**`),
     );
   }
 
@@ -609,9 +629,9 @@ export class TempVoiceService {
     const channel = this.voiceChannel(guild, channelId);
     if (!room || !channel) return;
     const overwrites = computeRoomOverwrites(await this.permissionState(guild, room, channel));
-    if (overwrites.length > MAX_ROOM_OVERWRITES + 10) throw new Error('Kanal izin sınırı aşıldı');
+    if (overwrites.length > MAX_ROOM_OVERWRITES + 10) throw new Error('Channel permission overwrite limit exceeded');
     this.selfActions.register(guild.id, 'OVERWRITE_UPDATE', channelId);
-    await channel.permissionOverwrites.set(toOverwriteOptions(overwrites), 'Biri: oda izinleri güncellendi');
+    await channel.permissionOverwrites.set(toOverwriteOptions(overwrites), 'Ocean: channel permissions updated');
   }
 
   // ───────────────────────────── deletion ─────────────────────────────
@@ -644,7 +664,7 @@ export class TempVoiceService {
         if (options.reason === 'empty' && this.humanCount(channel) > 0) return false;
         if (options.reason !== 'empty') {
           for (const connected of channel.members.values()) {
-            await connected.voice.disconnect('Biri: oda kapatıldı').catch(() => undefined);
+            await connected.voice.disconnect('Ocean: channel closed').catch(() => undefined);
           }
         }
         const deleted = await this.deleteChannelSafely(guild, channel);
@@ -654,11 +674,9 @@ export class TempVoiceService {
       this.log(
         guild.id,
         brandEmbed(COLORS.muted)
-          .setTitle('🗑️ Oda Kapatıldı')
+          .setTitle('Voice Channel Closed')
           .setDescription(
-            `**${room.name}** odası ${
-              options.reason === 'empty' ? 'boş kaldığı için otomatik olarak' : `${userMention(options.actorId)} tarafından`
-            } kapatıldı.`,
+            `**${room.name}** was closed ${options.reason === 'empty' ? 'automatically because it was empty' : `by ${userMention(options.actorId)}`}.`,
           ),
       );
       return true;
@@ -668,12 +686,12 @@ export class TempVoiceService {
   private async deleteChannelSafely(guild: Guild, channel: VoiceBasedChannel): Promise<boolean> {
     this.selfActions.register(guild.id, 'CHANNEL_DELETE', channel.id);
     try {
-      await channel.delete('Biri: geçici oda kapatıldı');
+      await channel.delete('Ocean: temporary voice channel closed');
       return true;
     } catch (error) {
       if (isUnknownResource(error)) return true;
       this.selfActions.unregister(guild.id, 'CHANNEL_DELETE', channel.id);
-      this.logger.warn({ err: error, guildId: guild.id, channelId: channel.id }, 'Geçici oda silinemedi');
+      this.logger.warn({ err: error, guildId: guild.id, channelId: channel.id }, 'Could not delete temporary voice channel');
       return false;
     }
   }
@@ -683,7 +701,7 @@ export class TempVoiceService {
     this.joins.clear(channelId);
     this.timers.cancel(`delete:${channelId}`);
     this.timers.cancel(`transfer:${channelId}`);
-    await this.repo.deleteRoom(channelId).catch((error: unknown) => this.logger.error({ err: error, channelId }, 'Oda kaydı silinemedi'));
+    await this.repo.deleteRoom(channelId).catch((error: unknown) => this.logger.error({ err: error, channelId }, 'Could not delete room record'));
   }
 
   /** A tracked room or the creator channel was deleted by someone else. */
@@ -704,8 +722,8 @@ export class TempVoiceService {
       this.log(
         guild.id,
         brandEmbed(COLORS.warning)
-          .setTitle('⚠️ Oda Oluşturma Kanalı Silindi')
-          .setDescription('Geçici ses sistemi devre dışı bırakıldı. Yeniden etkinleştirmek için `/kur` komutunu kullanın.'),
+          .setTitle('Create Channel Lobby Deleted')
+          .setDescription('Temporary voice channels have been disabled. Run `/setup repair` to enable them again.'),
       );
     }
   }
@@ -770,20 +788,20 @@ export class TempVoiceService {
       try {
         await this.applyPermissions(guild, channelId);
       } catch (error) {
-        this.logger.warn({ err: error, channelId }, 'Devir sonrası izinler uygulanamadı');
+        this.logger.warn({ err: error, channelId }, 'Could not apply permissions after ownership transfer');
       }
 
-      const how = options.actorId ? `${userMention(options.actorId)} tarafından devredildi` : 'sahibi ayrıldığı için otomatik devredildi';
+      const how = options.actorId ? `transferred by ${userMention(options.actorId)}` : 'transferred automatically because the owner left';
       await channel
         .send({
-          embeds: [brandEmbed().setTitle('👑 Sahiplik Devredildi').setDescription(`Oda sahipliği ${userMention(newOwnerId)} kullanıcısına geçti.`)],
+          embeds: [brandEmbed().setTitle('Ownership Transferred').setDescription(`${userMention(newOwnerId)} now owns this channel.`)],
           allowedMentions: { users: [newOwnerId] },
         })
         .catch(() => undefined);
       this.log(
         guild.id,
         brandEmbed(COLORS.primary)
-          .setTitle('👑 Sahiplik Devri')
+          .setTitle('Ownership Transfer')
           .setDescription(`${channelMention(channelId)}: ${userMention(previousOwnerId)} → ${userMention(newOwnerId)} (${how}).`),
       );
       return { ok: true, previousOwnerId, newOwnerId } as const;

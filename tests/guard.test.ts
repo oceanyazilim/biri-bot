@@ -18,9 +18,9 @@ describe('[12] mass channel deletion', () => {
     expect(h.roleIds(h.attacker)).toEqual([]);
 
     const report = h.incidentEmbeds()[0]!;
-    expect(report).toContain('Toplu Kanal Silme');
-    expect(report).toContain('Yönetilebilir Roller Alındı');
-    expect(report).toContain('Koruma Başarılı');
+    expect(report).toContain('Mass Channel Deletion');
+    expect(report).toContain('Manageable Roles Removed');
+    expect(report).toContain('Protection Successful');
   });
 
   it('[14] stores the role snapshot before removal and records each result', async () => {
@@ -48,7 +48,7 @@ describe('[12] mass channel deletion', () => {
 describe('[13] mass role deletion', () => {
   it('strips roles after 3 role deletions', async () => {
     const h = await createGuardHarness();
-    for (let i = 0; i < 3; i++) await h.deliver({ action: AuditLogEvent.RoleDelete, changes: [{ key: 'name', old: `rol-${i}` }] });
+    for (let i = 0; i < 3; i++) await h.deliver({ action: AuditLogEvent.RoleDelete, changes: [{ key: 'name', old: `role-${i}` }] });
     expect(h.repos.guard.incidents[0]).toMatchObject({ module: 'ROLE_DELETE', actionTaken: 'ROLES_STRIPPED' });
     expect(h.roleIds(h.attacker)).toEqual([]);
   });
@@ -129,9 +129,9 @@ describe('[8] trusted executors and the owner', () => {
 
   it('flags granting a trusted role as escalation', async () => {
     const h = await createGuardHarness();
-    const trustedRole = h.guild.addRole({ name: 'Güvenilir', position: 8 });
+    const trustedRole = h.guild.addRole({ name: 'Trusted', position: 8 });
     await h.trust.add(h.guild.id, trustedRole.id, 'ROLE', h.guild.ownerId, null);
-    await h.deliver({ action: AuditLogEvent.MemberRoleUpdate, changes: [{ key: '$add', new: [{ id: trustedRole.id, name: 'Güvenilir' }] }] });
+    await h.deliver({ action: AuditLogEvent.MemberRoleUpdate, changes: [{ key: '$add', new: [{ id: trustedRole.id, name: 'Trusted' }] }] });
     expect(h.repos.guard.events.at(-1)).toMatchObject({ module: 'PERMISSION_ESCALATION', eventType: 'TRUSTED_ROLE_GRANTED' });
   });
 });
@@ -139,8 +139,8 @@ describe('[8] trusted executors and the owner', () => {
 describe('[9] ambiguous or missing attribution', () => {
   it('records an unverified event and never sanctions when executors conflict', async () => {
     const h = await createGuardHarness();
-    const other = h.guild.addMember({ name: 'Diğer' });
-    const channel = h.guild.addTextChannel('genel');
+    const other = h.guild.addMember({ name: 'Other' });
+    const channel = h.guild.addTextChannel('general');
     h.guild.audit({ action: AuditLogEvent.ChannelDelete, executorId: h.attacker.id, targetId: channel.id });
     h.guild.audit({ action: AuditLogEvent.ChannelDelete, executorId: other.id, targetId: channel.id });
     await h.guard.onChannelDelete(asDiscord<NonThreadGuildBasedChannel>(channel));
@@ -207,21 +207,21 @@ describe('[10] false-positive prevention', () => {
 
   it('a voluntary leave is never counted as a kick', async () => {
     const h = await createGuardHarness();
-    const leaver = h.guild.addMember({ name: 'Ayrılan' });
+    const leaver = h.guild.addMember({ name: 'Leaver' });
     for (let i = 0; i < 5; i++) await h.guard.onMemberRemove(asDiscord<GuildMember>(leaver));
     expect(h.repos.guard.events).toHaveLength(0);
   });
 
   it('a single legitimate settings change is logged, not punished', async () => {
     const h = await createGuardHarness();
-    await h.deliver({ action: AuditLogEvent.GuildUpdate, targetId: h.guild.id, changes: [{ key: 'name', old: 'Eski', new: 'Yeni' }] });
+    await h.deliver({ action: AuditLogEvent.GuildUpdate, targetId: h.guild.id, changes: [{ key: 'name', old: 'Old', new: 'New' }] });
     expect(h.repos.guard.events.at(-1)).toMatchObject({ module: 'GUILD_UPDATE', severity: 'MEDIUM', actionTaken: 'LOGGED' });
     expect(h.repos.guard.incidents).toHaveLength(0);
   });
 
   it('dangerous permission grants alert but need an explicit policy to sanction', async () => {
     const h = await createGuardHarness();
-    const target = h.guild.addRole({ name: 'Rol', position: 3 });
+    const target = h.guild.addRole({ name: 'Role', position: 3 });
     const grant = { action: AuditLogEvent.RoleUpdate, targetId: target.id, changes: [{ key: 'permissions', old: '0', new: PermissionFlagsBits.Administrator.toString() }] };
     await h.deliver(grant);
     expect(h.repos.guard.events.at(-1)).toMatchObject({ module: 'PERMISSION_ESCALATION', eventType: 'ROLE_PERMISSIONS_ESCALATED', severity: 'CRITICAL' });
@@ -230,7 +230,7 @@ describe('[10] false-positive prevention', () => {
 
     const strict = await createGuardHarness();
     await strict.config.updateModule(strict.guild.id, 'PERMISSION_ESCALATION', { autoStrip: true });
-    await strict.deliver({ ...grant, targetId: strict.guild.addRole({ name: 'Rol', position: 3 }).id });
+    await strict.deliver({ ...grant, targetId: strict.guild.addRole({ name: 'Role', position: 3 }).id });
     expect(strict.repos.guard.incidents[0]?.actionTaken).toBe('ROLES_STRIPPED');
   });
 
@@ -258,8 +258,8 @@ describe('[10] false-positive prevention', () => {
   });
 });
 
-describe('[11] Biri’s own operations', () => {
-  it('ignores audit entries executed by Biri', async () => {
+describe('[11] Ocean’s own operations', () => {
+  it('ignores audit entries executed by Ocean', async () => {
     const h = await createGuardHarness();
     await h.deleteChannels(10, BOT_ID);
     expect(h.repos.guard.events).toHaveLength(0);
@@ -278,7 +278,7 @@ describe('[11] Biri’s own operations', () => {
 describe('[15] partial failures caused by role hierarchy', () => {
   it('removes what it can, keeps the rest and reports honestly', async () => {
     const h = await createGuardHarness();
-    const aboveBot = h.guild.addRole({ name: 'Üst Yönetim', position: 60, permissions: PermissionFlagsBits.Administrator });
+    const aboveBot = h.guild.addRole({ name: 'Senior Staff', position: 60, permissions: PermissionFlagsBits.Administrator });
     const booster = h.guild.addRole({ name: 'Booster', position: 2, managed: true });
     h.attacker.roles.give(aboveBot, booster);
 
@@ -288,13 +288,13 @@ describe('[15] partial failures caused by role hierarchy', () => {
     expect(h.roleIds(h.attacker).sort()).toEqual([aboveBot.id, booster.id].sort());
     const snapshots = h.repos.guard.snapshots.filter((s) => s.incidentId === incident.id);
     expect(snapshots.find((s) => s.roleId === aboveBot.id)).toMatchObject({ removed: false });
-    expect(snapshots.find((s) => s.roleId === aboveBot.id)?.failureReason).toContain('botun en yüksek rolü');
-    expect(snapshots.find((s) => s.roleId === booster.id)?.failureReason).toContain('Entegrasyon');
+    expect(snapshots.find((s) => s.roleId === aboveBot.id)?.failureReason).toContain("the bot's highest role");
+    expect(snapshots.find((s) => s.roleId === booster.id)?.failureReason).toContain('Integration');
 
     const report = h.incidentEmbeds()[0]!;
-    expect(report).toContain('Kısmen Başarılı');
-    expect(report).not.toContain('Koruma Başarılı');
-    expect(report).toContain('Alınamayan Roller');
+    expect(report).toContain('Partially Successful');
+    expect(report).not.toContain('Protection Successful');
+    expect(report).toContain('Roles Not Removed');
   });
 
   it('falls back to per-role removal when the bulk request fails', async () => {
@@ -307,19 +307,19 @@ describe('[15] partial failures caused by role hierarchy', () => {
 
   it('escalates when every role is above the bot', async () => {
     const h = await createGuardHarness();
-    const top = h.guild.addRole({ name: 'Zirve', position: 70, permissions: PermissionFlagsBits.Administrator });
-    const victim = h.guild.addMember({ name: 'Güçlü', roles: [top] });
+    const top = h.guild.addRole({ name: 'Top', position: 70, permissions: PermissionFlagsBits.Administrator });
+    const victim = h.guild.addMember({ name: 'Powerful', roles: [top] });
     await h.deleteChannels(5, victim);
     expect(h.repos.guard.incidents[0]).toMatchObject({ actionTaken: 'ESCALATED', actionSucceeded: false });
     expect(victim.roles.cache.has(top.id)).toBe(true);
   });
 
-  it('[18] escalates when Biri lacks Manage Roles', async () => {
+  it('[18] escalates when Ocean lacks Manage Roles', async () => {
     const guild = new FakeGuild({ botPermissions: PermissionFlagsBits.ViewAuditLog | PermissionFlagsBits.ViewChannel });
     const h = await createGuardHarness({ guild });
     await h.deleteChannels(5);
     expect(h.repos.guard.incidents[0]).toMatchObject({ actionTaken: 'ESCALATED' });
-    expect(h.repos.guard.incidents[0]?.failureReason).toContain('Rolleri Yönet');
+    expect(h.repos.guard.incidents[0]?.failureReason).toContain('Manage Roles');
     expect(h.has(h.attacker, h.adminRole)).toBe(true);
   });
 
@@ -378,7 +378,7 @@ describe('resilience', () => {
     h.repos.guard.failWrites = true;
     await h.deleteChannels(5);
     expect(h.roleIds(h.attacker)).toEqual([]);
-    expect(h.incidentEmbeds()[0]).toContain('Veritabanı Yedeği');
+    expect(h.incidentEmbeds()[0]).toContain('Database Backup');
   });
 });
 

@@ -2,6 +2,12 @@ import { ChannelType, PermissionFlagsBits, type Guild } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { roomHubHandler } from '../src/components/roomHub';
 import type { App } from '../src/core/App';
+import {
+  LEGACY_TEMP_VOICE_CATEGORY_NAMES,
+  LEGACY_TEMP_VOICE_CREATOR_NAMES,
+  TEMP_VOICE_CATEGORY_NAME,
+  TEMP_VOICE_CREATOR_NAME,
+} from '../src/config/constants';
 import { HUB_CHANNEL_NAME, LEGACY_HUB_CHANNEL_NAMES } from '../src/modules/tempVoice/panel';
 import { TempVoiceService } from '../src/modules/tempVoice/TempVoiceService';
 import type { ComponentInteraction } from '../src/types/command';
@@ -73,15 +79,19 @@ describe('control panel channel', () => {
     expect(h.panel).toMatchObject({ name: HUB_CHANNEL_NAME, type: ChannelType.GuildText, parentId: h.category.id });
     expect(h.panel.sent).toHaveLength(1);
     const payload = JSON.stringify(h.panel.sent[0]!.payload);
-    expect(h.panel.name).toBe('🎛️・biri-yönetim');
-    expect(payload).toContain('Ses Odası Yönetimi');
-    expect(payload).toContain('biri:hub:limit');
+    expect(h.panel.name).toBe('🎛️・voice-panel');
+    expect(payload).toContain('Voice Channel Management');
+    expect(payload).toContain('ocean:hub:limit');
+    expect(payload).toContain('User Limit');
     for (const action of ['lock', 'unlock', 'hide', 'show', 'kick', 'block', 'allow', 'transfer', 'close']) {
-      expect(payload).toContain(`biri:hub:${action}`);
+      expect(payload).toContain(`ocean:hub:${action}`);
+    }
+    for (const label of ['Lock', 'Unlock', 'Hide', 'Show', 'Info', 'Pull', 'Kick', 'Block', 'Unblock', 'Permit', 'Remove Permit', 'Rename / Limit', 'Transfer', 'Close Channel']) {
+      expect(payload).toContain(`"label":"${label}"`);
     }
   });
 
-  it('is read-only for members but writable for Biri', async () => {
+  it('is read-only for members but writable for Ocean', async () => {
     const h = await hubHarness();
     const everyone = h.panel.permissionOverwrites.cache.get(h.guild.id)!;
     expect(everyone.deny.bitfield & PermissionFlagsBits.SendMessages).toBe(PermissionFlagsBits.SendMessages);
@@ -124,7 +134,7 @@ describe('control panel channel', () => {
     expect(again.panel.created).toBe(true);
   });
 
-  it('reports a failure instead of throwing when Biri cannot create channels', async () => {
+  it('reports a failure instead of throwing when Ocean cannot create channels', async () => {
     const h = await createVoiceHarness();
     h.guild.failChannelCreate = true;
     const config = (await h.repos.tempVoice.getConfig(h.guild.id))!;
@@ -137,42 +147,42 @@ describe('control panel channel', () => {
 describe('control panel buttons', () => {
   it('act on the clicking member’s own room', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Emirhan' });
+    const owner = h.guild.addMember({ name: 'Alex' });
     const room = await h.createRoom(owner);
     const { payload } = await h.click(owner, 'lock');
-    expect(payload).toContain('Oda kilitlendi');
+    expect(payload).toContain('Channel locked.');
     expect((await h.repos.tempVoice.findRoomByChannel(room.id))?.locked).toBe(true);
   });
 
   it('never let someone manage a room they do not own', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Sahip' });
-    const guest = h.guild.addMember({ name: 'Misafir' });
+    const owner = h.guild.addMember({ name: 'Owner' });
+    const guest = h.guild.addMember({ name: 'Guest' });
     const room = await h.createRoom(owner);
     await h.move(guest, room.id);
 
     const { payload } = await h.click(guest, 'lock');
-    expect(payload).toContain('sana ait değil');
+    expect(payload).toContain('You do not own this voice channel.');
     expect((await h.repos.tempVoice.findRoomByChannel(room.id))?.locked).toBe(false);
   });
 
   it('explain how to start when the member has no room', async () => {
     const h = await hubHarness();
-    const { payload } = await h.click(h.guild.addMember({ name: 'Yeni' }), 'hide');
-    expect(payload).toContain('Oda Oluştur');
+    const { payload } = await h.click(h.guild.addMember({ name: 'Newcomer' }), 'hide');
+    expect(payload).toContain('Join **➕・Create Channel** to create one.');
   });
 
   it('open a user picker bound to the member’s own room', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Sahip' });
+    const owner = h.guild.addMember({ name: 'Owner' });
     const room = await h.createRoom(owner);
     const { payload } = await h.click(owner, 'block');
-    expect(payload).toContain(`biri:room:user:block:${room.id}`);
+    expect(payload).toContain(`ocean:room:user:block:${room.id}`);
   });
 
   it('open the settings modal directly', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Sahip' });
+    const owner = h.guild.addMember({ name: 'Owner' });
     await h.createRoom(owner);
     const { interaction } = await h.click(owner, 'settings');
     expect(interaction.showModal).toHaveBeenCalledTimes(1);
@@ -183,7 +193,7 @@ describe('control panel buttons', () => {
 describe('control panel limit menu and renaming', () => {
   it('sets the limit of the member’s own room and resets the shared menu', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Sahip' });
+    const owner = h.guild.addMember({ name: 'Owner' });
     const room = await h.createRoom(owner);
     const { interaction, payload } = await h.pickLimit(owner, '5');
     expect(room.userLimit).toBe(5);
@@ -196,12 +206,12 @@ describe('control panel limit menu and renaming', () => {
 
   it('refuses members without a room of their own', async () => {
     const h = await hubHarness();
-    const owner = h.guild.addMember({ name: 'Sahip' });
-    const guest = h.guild.addMember({ name: 'Misafir' });
+    const owner = h.guild.addMember({ name: 'Owner' });
+    const guest = h.guild.addMember({ name: 'Guest' });
     const room = await h.createRoom(owner);
     await h.move(guest, room.id);
     const { payload } = await h.pickLimit(guest, '2');
-    expect(payload).toContain('sana ait değil');
+    expect(payload).toContain('You do not own this voice channel.');
     expect(room.userLimit).toBe(0);
   });
 
@@ -212,16 +222,30 @@ describe('control panel limit menu and renaming', () => {
     expect(h.panel.name).toBe(HUB_CHANNEL_NAME);
     expect(h.panel.sent).toHaveLength(1);
 
-    h.panel.name = '🎛️・odalarım';
+    h.panel.name = '🎛️・my-rooms';
     await h.service.recoverGuild(h.g);
-    expect(h.panel.name).toBe('🎛️・odalarım');
+    expect(h.panel.name).toBe('🎛️・my-rooms');
   });
 
-  it('adopts an existing legacy channel on setup instead of creating a second one', async () => {
+  it.each(LEGACY_HUB_CHANNEL_NAMES.map((name) => [name]))('adopts an existing legacy channel (%s) on setup instead of creating a second one', async (name) => {
     const h = await createVoiceHarness();
-    const legacy = h.guild.addTextChannel(LEGACY_HUB_CHANNEL_NAMES[0]!, h.category.id);
+    const legacy = h.guild.addTextChannel(name, h.category.id);
     const result = await h.service.setup(asDiscord<Guild>(h.guild), setupOptions);
     expect(result.panel).toMatchObject({ channelId: legacy.id, created: false });
     expect(legacy.name).toBe(HUB_CHANNEL_NAME);
+  });
+
+  it('reuses the legacy category and creator channel on setup and gives them the new names', async () => {
+    const h = await createVoiceHarness();
+    h.category.name = LEGACY_TEMP_VOICE_CATEGORY_NAMES[0]!;
+    h.creator.name = LEGACY_TEMP_VOICE_CREATOR_NAMES[0]!;
+    await h.repos.tempVoice.upsertConfig(h.guild.id, { categoryId: 'gone', creatorChannelId: 'gone', emptyDeleteDelaySec: 5, ownerGraceSec: 10, maxRoomsPerMember: 1, defaultUserLimit: 0 });
+    const before = h.guild.channels.cache.size;
+    const result = await h.service.setup(asDiscord<Guild>(h.guild), setupOptions);
+    expect(result).toMatchObject({ createdCategory: false, createdCreator: false });
+    expect(result.config).toMatchObject({ categoryId: h.category.id, creatorChannelId: h.creator.id });
+    expect(h.category.name).toBe(TEMP_VOICE_CATEGORY_NAME);
+    expect(h.creator.name).toBe(TEMP_VOICE_CREATOR_NAME);
+    expect(h.guild.channels.cache.size).toBe(before + 1); // only the panel channel
   });
 });

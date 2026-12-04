@@ -66,7 +66,7 @@ export class IncidentManager {
 
   handle(guild: Guild, event: NormalizedSecurityEvent, decision: PolicyDecision, ctx: IncidentContext): Promise<IncidentOutcome> {
     const executorId = event.executorId;
-    if (!executorId) return Promise.resolve(emptyOutcome({ reason: 'Sorumlu doğrulanamadı' }));
+    if (!executorId) return Promise.resolve(emptyOutcome({ reason: 'Executor could not be verified' }));
     return this.mutex.run(`${guild.id}:${executorId}`, () => this.handleLocked(guild, executorId, event, decision, ctx));
   }
 
@@ -84,7 +84,7 @@ export class IncidentManager {
     try {
       existing = await this.repo.findRecentIncident(guild.id, executorId, since);
     } catch (error) {
-      this.logger.error({ err: error, guildId: guild.id }, 'Son olaylar okunamadı; bellek içi kayıt kullanılıyor');
+      this.logger.error({ err: error, guildId: guild.id }, 'Failed to read recent incidents; using in-memory records');
       const local = this.recent.get(localKey);
       if (local && local.at >= since.getTime()) existing = { id: local.incidentId ?? '', actionTaken: local.action, eventCount: 0 };
     }
@@ -116,7 +116,7 @@ export class IncidentManager {
         this.recent.set(localKey, { incidentId: incident.id, action, at: this.now() });
         return emptyOutcome({ incidentId: incident.id, action, succeeded: true });
       } catch (error) {
-        this.logger.error({ err: error, guildId: guild.id }, 'Olay kaydı oluşturulamadı');
+        this.logger.error({ err: error, guildId: guild.id }, 'Failed to create incident record');
         this.recent.set(localKey, { incidentId: null, action, at: this.now() });
         return emptyOutcome({ action, succeeded: true, persistenceFailed: true });
       }
@@ -135,7 +135,7 @@ export class IncidentManager {
     const member: GuildMember | null = guild.members.cache.get(executorId) ?? (await guild.members.fetch(executorId).catch(() => null));
 
     if (!member) {
-      const reason = 'Sorumlu kullanıcı sunucuda bulunamadı (ayrılmış veya bir webhook olabilir); yöneticilerin incelemesi gerekiyor';
+      const reason = 'The responsible user is no longer in the server (they may have left, or it may be a webhook); administrators need to review this';
       const incidentId = await this.createSafely({ ...base, actionTaken: 'ESCALATED', actionSucceeded: false, failureReason: reason }, []);
       this.recent.set(localKey, { incidentId: incidentId.id, action: 'ESCALATED', at: this.now() });
       if (incidentId.duplicate) return emptyOutcome({ action: 'ESCALATED', duplicate: true });
@@ -152,16 +152,16 @@ export class IncidentManager {
     this.recent.set(localKey, { incidentId: created.id, action: 'IN_PROGRESS', at: this.now() });
 
     // 8–9: remove what Discord allows; leave the rest untouched.
-    const reasonText = `Biri Guard: ${MODULE_INCIDENT_TITLES[event.module]}${created.id ? ` (olay ${created.id})` : ''}`;
+    const reasonText = `Ocean Auto Guard: ${MODULE_INCIDENT_TITLES[event.module]}${created.id ? ` (incident ${created.id})` : ''}`;
     let strip: StripOutcome;
     try {
       strip = await executeStrip(member, plan, reasonText);
     } catch (error) {
-      this.logger.error({ err: error, guildId: guild.id }, 'Rol alma işlemi beklenmedik şekilde başarısız oldu');
+      this.logger.error({ err: error, guildId: guild.id }, 'Role removal failed unexpectedly');
       strip = {
         status: 'FAILED',
-        results: plan.entries.map((entry) => ({ roleId: entry.roleId, removed: false, failureReason: 'Beklenmeyen hata' })),
-        reason: 'Rol alma işlemi beklenmedik bir hata nedeniyle tamamlanamadı',
+        results: plan.entries.map((entry) => ({ roleId: entry.roleId, removed: false, failureReason: 'Unexpected error' })),
+        reason: 'Role removal could not be completed due to an unexpected error',
         privilegedRemaining: plan.entries.filter((entry) => entry.privileged).length,
       };
     }
@@ -178,7 +178,7 @@ export class IncidentManager {
         await this.repo.updateIncident(created.id, { actionTaken: action, actionSucceeded: succeeded, failureReason: strip.reason });
       } catch (error) {
         persistenceFailed = true;
-        this.logger.error({ err: error, incidentId: created.id }, 'Rol alma sonuçları kaydedilemedi');
+        this.logger.error({ err: error, incidentId: created.id }, 'Failed to save role removal results');
       }
     }
     this.recent.set(localKey, { incidentId: created.id, action, at: this.now() });
@@ -190,7 +190,7 @@ export class IncidentManager {
       succeeded,
       duplicate: false,
       removedRoles: strip.results.filter((r) => r.removed).map((r) => ({ roleId: r.roleId, roleName: nameOf.get(r.roleId) ?? r.roleId })),
-      failedRoles: strip.results.filter((r) => !r.removed).map((r) => ({ roleId: r.roleId, reason: r.failureReason ?? 'Bilinmeyen neden' })),
+      failedRoles: strip.results.filter((r) => !r.removed).map((r) => ({ roleId: r.roleId, reason: r.failureReason ?? 'Unknown reason' })),
       reason: strip.reason,
       persistenceFailed,
       snapshotRoleIds: strip.results.filter((r) => r.removed).map((r) => r.roleId),
@@ -206,7 +206,7 @@ export class IncidentManager {
       if (!incident) return { id: null, duplicate: true, failed: false };
       return { id: incident.id, duplicate: false, failed: false };
     } catch (error) {
-      this.logger.error({ err: error, guildId: data.guildId }, 'Olay veritabanına yazılamadı; koruma yine de uygulanıyor');
+      this.logger.error({ err: error, guildId: data.guildId }, 'Failed to save incident to the database; protection is still being applied');
       return { id: null, duplicate: false, failed: true };
     }
   }

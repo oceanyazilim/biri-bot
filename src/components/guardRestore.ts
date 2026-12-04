@@ -14,35 +14,35 @@ export function buildRestorePrompt(incident: IncidentWithRoles, items: RestorePr
   const lines = items.map((item) => `${roleMention(item.roleId)} \`${item.roleName}\` — ${RESTORE_STATUS_TEXT[item.status]}`);
 
   const embed = brandEmbed(COLORS.warning)
-    .setTitle('↩️ Rol İadesi — Onay Gerekli')
+    .setTitle('Role Restore: Confirmation Required')
     .setDescription(
-      `${userMention(targetId)} kullanıcısından ${discordTimestamp(incident.createdAt, 'R')} alınan roller aşağıda.\n` +
-        'Yalnızca hâlâ mevcut ve botun verebileceği roller iade edilir.',
+      `Roles removed from ${userMention(targetId)} ${discordTimestamp(incident.createdAt, 'R')} are listed below.\n` +
+        'Only roles that still exist and that the bot can assign will be restored.',
     )
     .addFields(
-      { name: 'Kayıtlı Roller', value: clip(lines.join('\n') || 'Kayıt yok') },
-      { name: 'Olay', value: `\`${incident.id}\``, inline: true },
-      { name: 'Güvenli İade', value: `${restorable} rol`, inline: true },
-      { name: 'Yetkili Roller', value: `${privileged} rol`, inline: true },
+      { name: 'Recorded Roles', value: clip(lines.join('\n') || 'No records') },
+      { name: 'Incident', value: `\`${incident.id}\``, inline: true },
+      { name: 'Safe to Restore', value: `${restorable} role(s)`, inline: true },
+      { name: 'Privileged Roles', value: `${privileged} role(s)`, inline: true },
     );
   if (privileged > 0) {
     embed.addFields({
-      name: '⚠️ Dikkat',
-      value: 'Yetkili roller (Yönetici, Rolleri Yönet vb.) yalnızca **“Yetkili Roller Dahil”** düğmesiyle ve bilinçli olarak iade edilir.',
+      name: 'Caution',
+      value: 'Privileged roles (Administrator, Manage Roles, etc.) are only restored deliberately, using the **Restore Including Privileged** button.',
     });
   }
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(customId('gi', 'safe', incident.id, actorId))
-      .setLabel('Güvenli Rolleri İade Et')
+      .setLabel('Restore Safe Roles')
       .setStyle(ButtonStyle.Success)
       .setDisabled(restorable === 0),
     new ButtonBuilder()
       .setCustomId(customId('gi', 'all', incident.id, actorId))
-      .setLabel('Yetkili Roller Dahil İade Et')
+      .setLabel('Restore Including Privileged')
       .setStyle(ButtonStyle.Danger)
       .setDisabled(restorable + privileged === 0 || privileged === 0),
-    new ButtonBuilder().setCustomId(customId('gi', 'cancel', incident.id, actorId)).setLabel('Vazgeç').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(customId('gi', 'cancel', incident.id, actorId)).setLabel('Cancel').setStyle(ButtonStyle.Secondary),
   );
   return { embeds: [embed], components: [row] };
 }
@@ -51,23 +51,23 @@ export const guardRestoreHandler: ComponentHandler = {
   prefix: 'gi',
   async handle(interaction, app, [action, incidentId, actorId]) {
     if (!interaction.isButton() || !action || !incidentId) return;
-    if (interaction.user.id !== actorId) return replyError(interaction, 'Bu onay ekranı sana ait değil.');
+    if (interaction.user.id !== actorId) return replyError(interaction, 'This confirmation is not yours.');
     if (action === 'cancel') {
-      await interaction.update({ embeds: [brandEmbed(COLORS.muted).setTitle('↩️ Rol İadesi İptal Edildi')], components: [] });
+      await interaction.update({ embeds: [brandEmbed(COLORS.muted).setTitle('Role Restore Cancelled')], components: [] });
       return;
     }
     // Re-validate authorization: the button may be clicked long after it was shown.
     if (!(await requireGuardManager(interaction, app))) return;
 
     const incident = await app.repos.guard.getIncident(incidentId);
-    if (!incident || incident.guildId !== interaction.guildId) return replyError(interaction, 'Olay kaydı bulunamadı.');
+    if (!incident || incident.guildId !== interaction.guildId) return replyError(interaction, 'Incident record not found.');
     const member = await interaction.guild.members.fetch(incident.executorId).catch(() => null);
-    if (!member) return replyError(interaction, 'Kullanıcı artık sunucuda değil.');
+    if (!member) return replyError(interaction, 'The user is no longer in the server.');
 
     await interaction.deferUpdate();
     const items = previewRestore(interaction.guild, member, incident);
     const includePrivileged = action === 'all';
-    const result = await restoreRoles(member, items, includePrivileged, `Biri Guard: ${interaction.user.tag} rol iadesini onayladı (olay ${incident.id})`);
+    const result = await restoreRoles(member, items, includePrivileged, `Ocean Auto Guard: ${interaction.user.tag} approved role restore (incident ${incident.id})`);
 
     const now = new Date();
     for (const roleId of result.restored) {
@@ -82,21 +82,21 @@ export const guardRestoreHandler: ComponentHandler = {
     await app.reporter.recordConfigChange(
       interaction.guild,
       interaction.user.id,
-      `${userMention(member.id)} kullanıcısına ${result.restored.length} rol iade edildi${includePrivileged ? ' (yetkili roller dahil)' : ''}`,
+      `Restored ${result.restored.length} role(s) to ${userMention(member.id)}${includePrivileged ? ' (including privileged roles)' : ''}`,
       { incidentId: incident.id, restored: result.restored, failed: result.failed },
     );
 
     const embed = brandEmbed(result.failed.length === 0 ? COLORS.success : COLORS.warning)
-      .setTitle('↩️ Rol İadesi Tamamlandı')
+      .setTitle('Role Restore Complete')
       .addFields(
-        { name: `İade Edilen (${result.restored.length})`, value: clip(result.restored.map(roleMention).join(', ') || 'Yok') },
+        { name: `Restored (${result.restored.length})`, value: clip(result.restored.map(roleMention).join(', ') || 'None') },
         {
-          name: `Başarısız (${result.failed.length})`,
-          value: clip(result.failed.map((f) => `${roleMention(f.roleId)} — ${f.reason}`).join('\n') || 'Yok'),
+          name: `Failed (${result.failed.length})`,
+          value: clip(result.failed.map((f) => `${roleMention(f.roleId)} — ${f.reason}`).join('\n') || 'None'),
         },
       );
     if (stillPending.length > 0 && !includePrivileged) {
-      embed.addFields({ name: 'Bekleyen', value: `${stillPending.length} rol iade edilmedi (yetkili roller ayrıca onay gerektirir).` });
+      embed.addFields({ name: 'Pending', value: `${stillPending.length} role(s) not restored (privileged roles require separate confirmation).` });
     }
     await interaction.editReply({ embeds: [embed], components: [] });
   },

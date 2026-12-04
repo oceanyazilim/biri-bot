@@ -2,7 +2,7 @@ import type { SuspectRecord, SuspectRepository } from '../../database/repositori
 import type { Logger } from '../../utils/logger';
 
 /**
- * The suspect list (`.şüpheli`): only these users' media is removed from the
+ * The suspect list (`.suspect`): only these users' media is removed from the
  * chat channel. Each guild's list is read from the database once and then kept
  * in memory, so checking every chat message costs no query.
  */
@@ -21,7 +21,7 @@ export class SuspectService {
       // A failed read must not stick: drop it so the next message retries.
       ids.catch((error: unknown) => {
         this.cache.delete(guildId);
-        this.logger.warn({ err: error, guildId }, 'Şüpheli listesi okunamadı');
+        this.logger.warn({ err: error, guildId }, 'Could not read the suspect list');
       });
       this.cache.set(guildId, ids);
     }

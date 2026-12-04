@@ -85,7 +85,7 @@ export class LogDispatcher {
       });
       return true;
     } catch (error) {
-      this.logger.warn({ err: error, guildId, kind }, 'Log mesajı gönderilemedi');
+      this.logger.warn({ err: error, guildId, kind }, 'Failed to send log message');
       return false;
     }
   }
@@ -121,10 +121,10 @@ export class LogDispatcher {
     if (queue.dropped > 0 && batch.length < MAX_EMBEDS_PER_MESSAGE) {
       batch.push(
         brandEmbed(COLORS.warning)
-          .setTitle('📦 Kayıtlar Özetlendi')
+          .setTitle('Log Entries Summarized')
           .setDescription(
-            `Yoğun aktivite nedeniyle **${queue.dropped}** kayıt bu kanala tek tek gönderilmedi.\n` +
-              'Tüm güvenlik olayları veritabanında saklanmaya devam ediyor (`/guard-olaylar`).',
+            `Due to heavy activity, **${queue.dropped}** entries were not posted to this channel individually.\n` +
+              'All security events are still stored in the database (`/guard logs`).',
           )
           .toJSON(),
       );
@@ -140,7 +140,7 @@ export class LogDispatcher {
     try {
       await channel.send({ embeds: batch, allowedMentions: { parse: [] } });
     } catch (error) {
-      this.logger.warn({ err: error, guildId: queue.guildId, kind: queue.kind }, 'Toplu log gönderimi başarısız');
+      this.logger.warn({ err: error, guildId: queue.guildId, kind: queue.kind }, 'Failed to send batched logs');
     }
   }
 

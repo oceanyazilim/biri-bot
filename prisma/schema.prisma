@@ -1,4 +1,4 @@
-// Biri — database schema.
+// Ocean — database schema.
 //
 // The canonical provider is PostgreSQL (production). For local development the
 // `npm run db:sqlite` script derives an SQLite variant of this file at
@@ -272,7 +272,8 @@ model CommandAuditLog {
   @@index([userId])
 }
 
-/// Users judged with `.yargi`: re-banned whenever their ban is lifted another way, until `.unyargı`.
+/// Users permanently banned with `.permaban`: re-banned whenever their ban is lifted another way, until `.unpermaban`.
+/// (Table name kept from the previous version so existing data is preserved.)
 model YargiRecord {
   id          String   @id @default(cuid())
   guildId     String
@@ -288,7 +289,7 @@ model YargiRecord {
   @@index([guildId])
 }
 
-/// Users on the suspect list (`.şüpheli`): their images, GIFs, files and links in the chat channel are deleted after a minute.
+/// Users on the suspect list (`.suspect`): their images, GIFs, files and links in the chat channel are deleted after a delay.
 model SuspectRecord {
   id          String   @id @default(cuid())
   guildId     String
@@ -300,5 +301,228 @@ model SuspectRecord {
   updatedAt   DateTime @updatedAt
 
   @@unique([guildId, userId])
+  @@index([guildId])
+}
+
+// ───────────────────────────── Ocean ─────────────────────────────
+
+/// Per-guild configuration document (JSON validated by src/modules/settings/schema.ts).
+/// Stored as text so the schema stays portable between PostgreSQL and SQLite.
+model GuildSettings {
+  guildId   String   @id
+  data      String   @default("{}")
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Discord resources managed by Ocean, tracked by ID so renames never break anything.
+model GuildResource {
+  id        String   @id @default(cuid())
+  guildId   String
+  /// Stable key, e.g. channel:tickets, role:ar, message:ticket-panel
+  key       String
+  /// CATEGORY | TEXT | VOICE | ROLE | MESSAGE
+  type      String
+  discordId String
+  /// MESSAGE resources: the channel holding the message.
+  channelId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, key])
+  @@index([guildId])
+  @@index([discordId])
+}
+
+/// Monotonic per-guild counters (ticket numbers, moderation case IDs).
+model GuildCounter {
+  guildId   String
+  name      String
+  value     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([guildId, name])
+}
+
+model Ticket {
+  id              String    @id @default(cuid())
+  guildId         String
+  number          Int
+  channelId       String?   @unique
+  ownerId         String
+  /// NEW | UNDER_REVIEW | AWAITING_RESPONSE | CHANGES_REQUESTED | ACCEPTED | REJECTED
+  status          String    @default("NEW")
+  /// LOW | NORMAL | HIGH | URGENT
+  priority        String    @default("NORMAL")
+  claimedById     String?
+  artistName      String?
+  trackName       String?
+  /// Newline separated HTTPS links submitted by the artist. Never fetched by Ocean.
+  demoLinks       String    @default("")
+  attachmentCount Int       @default(0)
+  collaborators   String?
+  submissionNotes String?
+  reviewChannelId String?
+  reviewMessageId String?
+  openedAt        DateTime  @default(now())
+  closedAt        DateTime?
+  closedById      String?
+  closeReason     String?
+  archivedAt      DateTime?
+  deletedAt       DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  members     TicketMember[]
+  events      TicketEvent[]
+  notes       TicketNote[]
+  transcripts TicketTranscript[]
+
+  @@unique([guildId, number])
+  @@index([guildId, ownerId, closedAt])
+  @@index([guildId, closedAt])
+}
+
+/// Collaborators explicitly added to a ticket.
+model TicketMember {
+  id        String   @id @default(cuid())
+  ticketId  String
+  userId    String
+  addedById String
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, userId])
+  @@index([userId])
+}
+
+model TicketEvent {
+  id        String   @id @default(cuid())
+  ticketId  String
+  guildId   String
+  type      String
+  actorId   String?
+  data      String   @default("{}")
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([guildId, createdAt])
+}
+
+/// Internal staff notes. Never shown in artist-visible channels.
+model TicketNote {
+  id        String   @id @default(cuid())
+  ticketId  String
+  guildId   String
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
+
+model TicketTranscript {
+  id           String    @id @default(cuid())
+  ticketId     String
+  guildId      String
+  filename     String
+  html         String
+  messageCount Int
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime?
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([guildId, createdAt])
+  @@index([expiresAt])
+}
+
+model ModerationCase {
+  id          String    @id @default(cuid())
+  guildId     String
+  caseNumber  Int
+  /// BAN | UNBAN | KICK | TIMEOUT | UNTIMEOUT | WARN | CLEAR | SLOWMODE | LOCK | UNLOCK | NUKE | PERMABAN | UNPERMABAN
+  action      String
+  targetId    String
+  targetTag   String?
+  moderatorId String
+  reason      String?
+  durationSec Int?
+  expiresAt   DateTime?
+  /// Warnings can be cleared without deleting the record.
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@unique([guildId, caseNumber])
+  @@index([guildId, targetId])
+  @@index([guildId, createdAt])
+}
+
+model Giveaway {
+  id              String    @id @default(cuid())
+  guildId         String
+  channelId       String
+  messageId       String?
+  title           String
+  prize           String
+  winnerCount     Int
+  endsAt          DateTime
+  /// Comma separated role IDs; empty = everyone may enter.
+  eligibleRoleIds String    @default("")
+  hostId          String
+  /// ACTIVE | ENDED | CANCELLED
+  status          String    @default("ACTIVE")
+  winnerIds       String    @default("")
+  createdAt       DateTime  @default(now())
+  endedAt         DateTime?
+
+  entries GiveawayEntry[]
+
+  @@index([status, endsAt])
+  @@index([guildId])
+}
+
+model GiveawayEntry {
+  id         String   @id @default(cuid())
+  giveawayId String
+  userId     String
+  createdAt  DateTime @default(now())
+
+  giveaway Giveaway @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+
+  @@unique([giveawayId, userId])
+}
+
+model Playlist {
+  id          String   @id @default(cuid())
+  guildId     String
+  title       String
+  url         String
+  platform    String
+  description String?
+  addedById   String
+  channelId   String?
+  messageId   String?
+  createdAt   DateTime @default(now())
+
+  @@unique([guildId, url])
+  @@index([guildId])
+}
+
+/// One row per boost start, so repeated member updates never announce the same boost twice.
+model BoostRecord {
+  id           String   @id @default(cuid())
+  guildId      String
+  userId       String
+  premiumSince DateTime
+  notifiedAt   DateTime @default(now())
+
+  @@unique([guildId, userId, premiumSince])
   @@index([guildId])
 }

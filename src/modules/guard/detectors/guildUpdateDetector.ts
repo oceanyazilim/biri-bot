@@ -10,22 +10,22 @@ const lowered = (high: Severity, other: Severity) => (oldValue: unknown, newValu
   Number(newValue) < Number(oldValue) ? high : other;
 
 export const GUILD_SETTING_RULES: Record<string, SettingRule> = {
-  name: { label: 'Sunucu adı', severity: () => 'MEDIUM' },
-  icon_hash: { label: 'Sunucu simgesi', severity: () => 'MEDIUM' },
-  banner_hash: { label: 'Sunucu afişi', severity: () => 'LOW' },
-  splash_hash: { label: 'Davet arka planı', severity: () => 'LOW' },
-  vanity_url_code: { label: 'Özel davet bağlantısı', severity: () => 'HIGH' },
-  owner_id: { label: 'Sunucu sahibi', severity: () => 'HIGH' },
-  verification_level: { label: 'Doğrulama seviyesi', severity: lowered('HIGH', 'LOW') },
-  mfa_level: { label: 'Moderasyon için 2FA zorunluluğu', severity: lowered('HIGH', 'LOW') },
-  explicit_content_filter: { label: 'Hassas içerik filtresi', severity: lowered('MEDIUM', 'LOW') },
-  default_message_notifications: { label: 'Varsayılan bildirim ayarı', severity: () => 'LOW' },
-  rules_channel_id: { label: 'Kurallar kanalı', severity: () => 'LOW' },
-  public_updates_channel_id: { label: 'Topluluk güncellemeleri kanalı', severity: () => 'LOW' },
-  system_channel_id: { label: 'Sistem mesajları kanalı', severity: () => 'LOW' },
-  widget_enabled: { label: 'Sunucu widget’ı', severity: () => 'LOW' },
-  afk_channel_id: { label: 'AFK kanalı', severity: () => 'INFO' },
-  preferred_locale: { label: 'Topluluk dili', severity: () => 'INFO' },
+  name: { label: 'Server name', severity: () => 'MEDIUM' },
+  icon_hash: { label: 'Server icon', severity: () => 'MEDIUM' },
+  banner_hash: { label: 'Server banner', severity: () => 'LOW' },
+  splash_hash: { label: 'Invite background', severity: () => 'LOW' },
+  vanity_url_code: { label: 'Vanity URL', severity: () => 'HIGH' },
+  owner_id: { label: 'Server owner', severity: () => 'HIGH' },
+  verification_level: { label: 'Verification level', severity: lowered('HIGH', 'LOW') },
+  mfa_level: { label: '2FA requirement for moderation', severity: lowered('HIGH', 'LOW') },
+  explicit_content_filter: { label: 'Explicit content filter', severity: lowered('MEDIUM', 'LOW') },
+  default_message_notifications: { label: 'Default notification setting', severity: () => 'LOW' },
+  rules_channel_id: { label: 'Rules channel', severity: () => 'LOW' },
+  public_updates_channel_id: { label: 'Community updates channel', severity: () => 'LOW' },
+  system_channel_id: { label: 'System messages channel', severity: () => 'LOW' },
+  widget_enabled: { label: 'Server widget', severity: () => 'LOW' },
+  afk_channel_id: { label: 'AFK channel', severity: () => 'INFO' },
+  preferred_locale: { label: 'Community language', severity: () => 'INFO' },
 };
 
 /**

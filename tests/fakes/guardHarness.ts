@@ -39,10 +39,10 @@ export async function createGuardHarness(options: GuardHarnessOptions = {}) {
   const logChannels = new LogChannelService(repos.logChannels, repos.guard, selfActions, logger);
   const guard = new GuardService(processor, correlator, config, repos.guard, logChannels, selfActions, logger, (g) => auditSource(g));
 
-  // A typical compromised moderator: one admin role and one ordinary role, both below Biri.
-  const adminRole = guild.addRole({ name: 'Yönetim', position: 20, permissions: PermissionFlagsBits.Administrator });
-  const memberRole = guild.addRole({ name: 'Üye', position: 5 });
-  const attacker = guild.addMember({ name: 'Saldırgan', roles: [adminRole, memberRole] });
+  // A typical compromised moderator: one admin role and one ordinary role, both below Ocean.
+  const adminRole = guild.addRole({ name: 'Management', position: 20, permissions: PermissionFlagsBits.Administrator });
+  const memberRole = guild.addRole({ name: 'Member', position: 5 });
+  const attacker = guild.addMember({ name: 'Attacker', roles: [adminRole, memberRole] });
 
   let clock = Date.now();
   /** Creates an audit entry and delivers it through guildAuditLogEntryCreate. */
@@ -60,7 +60,7 @@ export async function createGuardHarness(options: GuardHarnessOptions = {}) {
 
   const deleteChannels = async (count: number, executor: FakeMember | string = attacker) => {
     for (let i = 0; i < count; i++) {
-      await deliver({ action: AuditLogEvent.ChannelDelete, changes: [{ key: 'name', old: `kanal-${i}` }] }, executor);
+      await deliver({ action: AuditLogEvent.ChannelDelete, changes: [{ key: 'name', old: `channel-${i}` }] }, executor);
     }
   };
 

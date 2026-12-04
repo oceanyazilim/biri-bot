@@ -76,7 +76,7 @@ export const roomHubHandler: ComponentHandler = {
           await interaction.reply({ ...buildUserPicker(action, channelId), flags: MessageFlags.Ephemeral });
           return;
         }
-        return replyError(interaction, 'Bilinmeyen işlem.');
+        return replyError(interaction, 'Unknown action.');
     }
   },
 };

@@ -32,24 +32,24 @@ interface ActionSpec {
   permission: bigint;
   permissionLabel: string;
   module: 'MEMBER_BAN' | 'MEMBER_KICK';
+  /** Completes "You cannot ___ ..." */
   verb: string;
   past: string;
-  emoji: string;
 }
 
 const ACTIONS: Record<Exclude<ModerationAction, 'UNBAN'>, ActionSpec> = {
-  BAN: { permission: PermissionFlagsBits.BanMembers, permissionLabel: 'Üyeleri Yasakla', module: 'MEMBER_BAN', verb: 'yasaklayamazsın', past: 'sunucudan yasaklandı', emoji: '🔨' },
-  KICK: { permission: PermissionFlagsBits.KickMembers, permissionLabel: 'Üyeleri At', module: 'MEMBER_KICK', verb: 'atamazsın', past: 'sunucudan atıldı', emoji: '👢' },
+  BAN: { permission: PermissionFlagsBits.BanMembers, permissionLabel: 'Ban Members', module: 'MEMBER_BAN', verb: 'ban', past: 'was banned from the server' },
+  KICK: { permission: PermissionFlagsBits.KickMembers, permissionLabel: 'Kick Members', module: 'MEMBER_KICK', verb: 'kick', past: 'was kicked from the server' },
 };
 
 const ENFORCED = new Set(['ROLES_STRIPPED', 'PARTIAL', 'FAILED', 'ESCALATED']);
 
-/** Role position alone grants nothing; the permission itself must be enabled on Biri's role. */
+/** Role position alone grants nothing; the permission itself must be enabled on Ocean's role. */
 const botPermissionHint = (label: string, channel = false): string =>
-  `Biri'nin **${label}** yetkisi yok${channel ? ' (bu kanalda)' : ''}.
+  `Ocean is missing the **${label}** permission${channel ? ' in this channel' : ''}.
 ` +
-  `Rolün en üstte olması yetmez, iznin kendisi açık olmalı: **Sunucu Ayarları → Roller → Biri → ${label}** iznini açın` +
-  `${channel ? ' ve kanal izinlerinde Biri için kapatılmadığından emin olun' : ''}, ya da botu güncel davet bağlantısıyla yeniden ekleyin.`;
+  `A high role position is not enough; the permission itself must be enabled: **Server Settings → Roles → Ocean → ${label}**` +
+  `${channel ? ', and make sure it is not denied for Ocean in the channel permissions' : ''}, or re-invite the bot with the current invite link.`;
 
 const fail = (message: string, blockedByGuard = false): ModerationResult => ({ ok: false, message, blockedByGuard });
 
@@ -79,18 +79,19 @@ export interface ModerationRequest {
   invocationId: string;
   /** Ban only: how many seconds of the user's recent messages to delete (0–604800). */
   deleteMessageSeconds?: number;
-  /** How the moderator invoked it, as typed (`/ban`, `.yargi`). Shown in logs and Guard reports. */
+  /** How the moderator invoked it, as typed (`/ban`, `.permaban`). Shown in logs and Guard reports. */
   command?: string;
 }
 
 function deletionWindow(seconds: number): string {
-  if (seconds % 86_400 === 0) return `Son ${seconds / 86_400} gün`;
-  if (seconds % 3_600 === 0) return `Son ${seconds / 3_600} saat`;
-  return `Son ${formatDuration(seconds)}`;
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (seconds % 86_400 === 0) return `Last ${plural(seconds / 86_400, 'day')}`;
+  if (seconds % 3_600 === 0) return `Last ${plural(seconds / 3_600, 'hour')}`;
+  return `Last ${formatDuration(seconds)}`;
 }
 
 /**
- * Server bans and kicks issued through Biri. Enforces Discord's hierarchy
+ * Server bans and kicks issued through Ocean. Enforces Discord's hierarchy
  * rules for both the moderator and the bot, and feeds every action into Guard
  * attributed to the moderator, so bot-proxied mass bans are still detected.
  */
@@ -112,33 +113,36 @@ export class ModerationService {
     if (action === 'UNBAN') return this.unban(request);
     const spec = ACTIONS[action];
     // Checked first, so the answer is the same whoever asks and whatever permissions they have.
-    if (isBotOwner(targetId)) return fail(action === 'BAN' ? 'Sahibimi banlayamam.' : 'Sahibimi sunucudan atamam.');
+    if (isBotOwner(targetId)) return fail(action === 'BAN' ? 'I cannot ban my owner.' : 'I cannot kick my owner.');
     const me = guild.members.me;
 
-    if (!moderator.permissions.has(spec.permission)) return fail(`Bu komut için **${spec.permissionLabel}** yetkin yok.`);
+    if (!moderator.permissions.has(spec.permission)) return fail(`You need the **${spec.permissionLabel}** permission to use this command.`);
     if (!me?.permissions.has(spec.permission)) return fail(botPermissionHint(spec.permissionLabel));
-    if (targetId === moderator.id) return fail(`Kendini ${spec.verb}.`);
-    if (targetId === guild.ownerId) return fail(`Sunucu sahibini ${spec.verb}.`);
-    if (targetId === me.id) return fail(`Biri'yi bu komutla ${spec.verb}.`);
+    if (targetId === moderator.id) return fail(`You cannot ${spec.verb} yourself.`);
+    if (targetId === guild.ownerId) return fail(`You cannot ${spec.verb} the server owner.`);
+    if (targetId === me.id) return fail(`You cannot ${spec.verb} Ocean with this command.`);
 
     const target = guild.members.cache.get(targetId) ?? (await guild.members.fetch(targetId).catch(() => null));
-    if (!target && action === 'KICK') return fail('Bu kullanıcı sunucuda değil.');
+    if (!target && action === 'KICK') return fail('This user is not in the server.');
     // Banning by id: make sure the account exists before it counts towards Guard thresholds.
     let user: User | null = target?.user ?? null;
     if (!user) {
       try {
         user = await guild.client.users.fetch(targetId);
       } catch (error) {
-        if (discordErrorCode(error) === RESTJSONErrorCodes.UnknownUser) return fail(`\`${targetId}\` kimliğine sahip bir Discord kullanıcısı bulunamadı.`);
+        if (discordErrorCode(error) === RESTJSONErrorCodes.UnknownUser) return fail(`No Discord user was found with the ID \`${targetId}\`.`);
       }
     }
     if (target) {
       const isOwner = moderator.id === guild.ownerId;
+      if (!isOwner && target.permissions.has(PermissionFlagsBits.Administrator)) {
+        return fail('You cannot moderate a server administrator.');
+      }
       if (!isOwner && target.roles.highest.position >= moderator.roles.highest.position) {
-        return fail(`${userMention(target.id)} kullanıcısının rolü seninkiyle aynı seviyede veya daha yüksek; onu ${spec.verb}.`);
+        return fail(`${userMention(target.id)} has a role equal to or higher than yours; you cannot ${spec.verb} them.`);
       }
       if (target.roles.highest.position >= me.roles.highest.position) {
-        return fail(`${userMention(target.id)} kullanıcısının rolü Biri'nin rolüyle aynı seviyede veya daha yüksek. Biri rolünü yukarı taşıyın.`);
+        return fail(`${userMention(target.id)} has a role equal to or higher than Ocean's role. Move the Ocean role higher.`);
       }
     }
 
@@ -155,21 +159,21 @@ export class ModerationService {
         dedupeId: `cmd:${request.invocationId}`,
       })
       .catch((error: unknown) => {
-        this.logger.error({ err: error, guildId: guild.id }, 'Moderasyon işlemi Guard tarafından değerlendirilemedi');
+        this.logger.error({ err: error, guildId: guild.id }, 'Auto Guard could not evaluate the moderation action');
         return null;
       });
     const sanctioned = guard?.outcome && !guard.outcome.duplicate && ENFORCED.has(guard.outcome.action);
     if (sanctioned || !moderator.permissions.has(spec.permission)) {
       return fail(
-        '🛡️ Biri Guard kısa sürede çok fazla işlem algıladı. Bu işlem **engellendi** ve yöneticiler bilgilendirildi.',
+        'Ocean Auto Guard detected too many actions in a short time. This action was **blocked** and administrators have been notified.',
         true,
       );
     }
 
-    const auditReason = clip(`${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'Sebep belirtilmedi'}`, 512);
+    const auditReason = clip(`${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'No reason given'}`, 512);
     if (target && !target.user.bot) {
       await target
-        .send(`${spec.emoji} **${guild.name}** sunucusundan ${action === 'BAN' ? 'yasaklandın' : 'atıldın'}.\nSebep: ${reasonText ?? 'Belirtilmedi'}`)
+        .send(`You have been ${action === 'BAN' ? 'banned' : 'kicked'} from **${guild.name}**.\nReason: ${reasonText ?? 'Not specified'}`)
         .catch(() => undefined);
     }
 
@@ -178,65 +182,65 @@ export class ModerationService {
       if (action === 'BAN') await guild.bans.create(targetId, { reason: auditReason, deleteMessageSeconds: deleteSeconds });
       else await target!.kick(auditReason);
     } catch (error) {
-      return fail(`İşlem başarısız: ${describeError(error)}`);
+      return fail(`Action failed: ${describeError(error)}`);
     }
 
     const lines = [
-      `**Kullanıcı:** ${userLabel(targetId, user?.tag)}`,
-      `**Yetkili:** ${userLabel(moderator.id, moderator.user.tag)}`,
-      `**Sebep:** ${reasonText ?? 'Belirtilmedi'}`,
+      `**User:** ${userLabel(targetId, user?.tag)}`,
+      `**Moderator:** ${userLabel(moderator.id, moderator.user.tag)}`,
+      `**Reason:** ${reasonText ?? 'Not specified'}`,
     ];
-    if (action === 'BAN' && !target) lines.push('**Not:** Kullanıcı sunucuda değildi, kimliğiyle yasaklandı.');
-    if (deleteSeconds > 0) lines.push(`**Silinen mesajlar:** ${deletionWindow(deleteSeconds)}`);
+    if (action === 'BAN' && !target) lines.push('**Note:** The user was not in the server and was banned by ID.');
+    if (deleteSeconds > 0) lines.push(`**Deleted messages:** ${deletionWindow(deleteSeconds)}`);
     this.log(
       guild.id,
       brandEmbed(action === 'BAN' ? COLORS.critical : COLORS.warning)
-        .setTitle(action === 'BAN' ? '🔨 Üye Yasaklandı' : '👢 Üye Atıldı')
+        .setTitle(action === 'BAN' ? 'Member Banned' : 'Member Kicked')
         .setDescription(lines.join('\n')),
       user,
       request.command,
     );
     return {
       ok: true,
-      message: `${spec.emoji} ${userMention(targetId)}${user ? ` \`${user.tag}\`` : ''} ${spec.past}.\n**Yetkili:** ${userMention(moderator.id)}\n**Sebep:** ${reasonText ?? 'Belirtilmedi'}`,
+      message: `${userMention(targetId)}${user ? ` \`${user.tag}\`` : ''} ${spec.past}.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`,
     };
   }
 
   private log(guildId: string, embed: EmbedBuilder, user: User | null, command: string | undefined, kind: ModerationLogKind = 'MEMBER'): void {
     const avatar = user?.displayAvatarURL?.();
     if (avatar) embed.setThumbnail(avatar);
-    if (command) embed.setFooter({ text: `Biri • Komut: ${command}` });
+    if (command) embed.setFooter({ text: `Ocean • Command: ${command}` });
     this.logSink?.(guildId, embed, kind);
   }
 
   /** Lifting a ban is not a destructive action, so it is logged but not counted by Guard. */
   private async unban(request: ModerationRequest): Promise<ModerationResult> {
     const { guild, moderator, targetId } = request;
-    if (!moderator.permissions.has(PermissionFlagsBits.BanMembers)) return fail('Bu komut için **Üyeleri Yasakla** yetkin yok.');
-    if (!guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) return fail(botPermissionHint('Üyeleri Yasakla'));
+    if (!moderator.permissions.has(PermissionFlagsBits.BanMembers)) return fail('You need the **Ban Members** permission to use this command.');
+    if (!guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) return fail(botPermissionHint('Ban Members'));
 
     // Looked up first so the log can name the user and show why they were banned.
     const ban = await guild.bans.fetch(targetId).catch((error: unknown) => (discordErrorCode(error) === RESTJSONErrorCodes.UnknownBan ? ('NOT_BANNED' as const) : null));
-    if (ban === 'NOT_BANNED') return { ...fail(`${userMention(targetId)} (\`${targetId}\`) yasaklı değil.`), notBanned: true };
+    if (ban === 'NOT_BANNED') return { ...fail(`${userMention(targetId)} (\`${targetId}\`) is not banned.`), notBanned: true };
 
     const reasonText = request.reason?.trim() || null;
     try {
-      await guild.bans.remove(targetId, clip(`${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'Sebep belirtilmedi'}`, 512));
+      await guild.bans.remove(targetId, clip(`${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'No reason given'}`, 512));
     } catch (error) {
-      if (discordErrorCode(error) === RESTJSONErrorCodes.UnknownBan) return { ...fail(`${userMention(targetId)} (\`${targetId}\`) yasaklı değil.`), notBanned: true };
-      return fail(`İşlem başarısız: ${describeError(error)}`);
+      if (discordErrorCode(error) === RESTJSONErrorCodes.UnknownBan) return { ...fail(`${userMention(targetId)} (\`${targetId}\`) is not banned.`), notBanned: true };
+      return fail(`Action failed: ${describeError(error)}`);
     }
 
     const lines = [
-      `**Kullanıcı:** ${userLabel(targetId, ban?.user.tag)}`,
-      `**Yetkili:** ${userLabel(moderator.id, moderator.user.tag)}`,
-      `**Sebep:** ${reasonText ?? 'Belirtilmedi'}`,
+      `**User:** ${userLabel(targetId, ban?.user.tag)}`,
+      `**Moderator:** ${userLabel(moderator.id, moderator.user.tag)}`,
+      `**Reason:** ${reasonText ?? 'Not specified'}`,
     ];
-    if (ban?.reason) lines.push(`**Yasaklanma sebebi:** ${clip(ban.reason, 300)}`);
-    this.log(guild.id, brandEmbed(COLORS.success).setTitle('✅ Yasak Kaldırıldı').setDescription(lines.join('\n')), ban?.user ?? null, request.command);
+    if (ban?.reason) lines.push(`**Original ban reason:** ${clip(ban.reason, 300)}`);
+    this.log(guild.id, brandEmbed(COLORS.success).setTitle('Ban Lifted').setDescription(lines.join('\n')), ban?.user ?? null, request.command);
     return {
       ok: true,
-      message: `✅ ${userMention(targetId)}${ban ? ` \`${ban.user.tag}\`` : ''} kullanıcısının yasağı kaldırıldı.\n**Yetkili:** ${userMention(moderator.id)}\n**Sebep:** ${reasonText ?? 'Belirtilmedi'}`,
+      message: `The ban on ${userMention(targetId)}${ban ? ` \`${ban.user.tag}\`` : ''} was lifted.\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`,
     };
   }
 
@@ -248,8 +252,8 @@ export class ModerationService {
   async nuke(request: NukeRequest): Promise<NukeResult> {
     const { guild, moderator, channel } = request;
     const me = guild.members.me;
-    if (!channel.permissionsFor(moderator).has(PermissionFlagsBits.ManageChannels)) return fail('Bu kanal için **Kanalları Yönet** yetkin yok.');
-    if (!me || !channel.permissionsFor(me).has(PermissionFlagsBits.ManageChannels)) return fail(botPermissionHint('Kanalları Yönet', true));
+    if (!channel.permissionsFor(moderator).has(PermissionFlagsBits.ManageChannels)) return fail('You need the **Manage Channels** permission in this channel.');
+    if (!me || !channel.permissionsFor(me).has(PermissionFlagsBits.ManageChannels)) return fail(botPermissionHint('Manage Channels', true));
 
     const reasonText = request.reason?.trim() || null;
     const guard = await this.processor
@@ -264,29 +268,29 @@ export class ModerationService {
         dedupeId: `cmd:${request.invocationId}`,
       })
       .catch((error: unknown) => {
-        this.logger.error({ err: error, guildId: guild.id }, 'Nuke işlemi Guard tarafından değerlendirilemedi');
+        this.logger.error({ err: error, guildId: guild.id }, 'Auto Guard could not evaluate the nuke action');
         return null;
       });
     const sanctioned = guard?.outcome && !guard.outcome.duplicate && ENFORCED.has(guard.outcome.action);
     if (sanctioned || !channel.permissionsFor(moderator).has(PermissionFlagsBits.ManageChannels)) {
-      return fail('🛡️ Biri Guard kısa sürede çok fazla kanal silme algıladı. Bu işlem **engellendi** ve yöneticiler bilgilendirildi.', true);
+      return fail('Ocean Auto Guard detected too many channel deletions in a short time. This action was **blocked** and administrators have been notified.', true);
     }
 
-    const auditReason = clip(`Nuke — ${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'Sebep belirtilmedi'}`, 512);
+    const auditReason = clip(`Nuke — ${moderator.user.tag} (${moderator.id}): ${reasonText ?? 'No reason given'}`, 512);
     const position = channel.rawPosition;
     let fresh: NukeableChannel;
     try {
       fresh = await channel.clone({ reason: auditReason });
     } catch (error) {
-      return fail(`Kanal kopyalanamadı: ${describeError(error)}`);
+      return fail(`The channel could not be cloned: ${describeError(error)}`);
     }
     this.selfActions?.register(guild.id, 'CHANNEL_DELETE', channel.id);
     try {
       await channel.delete(auditReason);
     } catch (error) {
       this.selfActions?.unregister(guild.id, 'CHANNEL_DELETE', channel.id);
-      await fresh.delete('Nuke başarısız, kopya kaldırıldı').catch(() => undefined);
-      return fail(`Kanal silinemedi: ${describeError(error)}`);
+      await fresh.delete('Nuke failed, clone removed').catch(() => undefined);
+      return fail(`The channel could not be deleted: ${describeError(error)}`);
     }
     if (fresh.rawPosition !== position) await fresh.setPosition(position, { reason: auditReason }).catch(() => undefined);
 
@@ -294,21 +298,21 @@ export class ModerationService {
       .send({
         embeds: [
           brandEmbed(COLORS.critical)
-            .setTitle('💥 Kanal Sıfırlandı')
-            .setDescription(`Bu kanal ${userMention(moderator.id)} tarafından sıfırlandı.${reasonText ? `\n**Sebep:** ${reasonText}` : ''}`),
+            .setTitle('Channel Reset')
+            .setDescription(`This channel was reset by ${userMention(moderator.id)}.${reasonText ? `\n**Reason:** ${reasonText}` : ''}`),
         ],
         allowedMentions: { parse: [] },
       })
       .catch(() => undefined);
 
-    const text = `💥 **#${channel.name}** kanalı sıfırlandı → ${fresh.toString()}\n**Yetkili:** ${userMention(moderator.id)}\n**Sebep:** ${reasonText ?? 'Belirtilmedi'}`;
+    const text = `**#${channel.name}** was reset → ${fresh.toString()}\n**Moderator:** ${userMention(moderator.id)}\n**Reason:** ${reasonText ?? 'Not specified'}`;
     this.log(
       guild.id,
       brandEmbed(COLORS.critical)
-        .setTitle('💥 Kanal Sıfırlandı (Nuke)')
+        .setTitle('Channel Reset (Nuke)')
         .setDescription(
-          `**Kanal:** ${fresh.toString()} \`#${channel.name}\`\n**Yetkili:** ${userLabel(moderator.id, moderator.user.tag)}\n**Sebep:** ${reasonText ?? 'Belirtilmedi'}\n` +
-            `**Eski kanal ID:** \`${channel.id}\`\n**Yeni kanal ID:** \`${fresh.id}\``,
+          `**Channel:** ${fresh.toString()} \`#${channel.name}\`\n**Moderator:** ${userLabel(moderator.id, moderator.user.tag)}\n**Reason:** ${reasonText ?? 'Not specified'}\n` +
+            `**Old channel ID:** \`${channel.id}\`\n**New channel ID:** \`${fresh.id}\``,
         ),
       null,
       '/nuke',

@@ -30,7 +30,7 @@ export interface PolicyDecision {
 }
 
 /**
- * Decides what Biri does with an evaluated event. Automatic sanctions require
+ * Decides what Ocean does with an evaluated event. Automatic sanctions require
  * all of: verified attribution, no exemption, a reached threshold, ACTIVE mode
  * and a module that explicitly allows role stripping.
  */

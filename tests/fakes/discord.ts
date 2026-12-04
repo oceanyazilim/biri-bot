@@ -1,5 +1,5 @@
 /**
- * Minimal, behaviour-faithful fakes of the discord.js objects Biri touches.
+ * Minimal, behaviour-faithful fakes of the discord.js objects Ocean touches.
  * They model the rules that matter for the tests: role hierarchy, managed
  * roles, permission checks, voice connections and channel lifecycles.
  */
@@ -360,7 +360,7 @@ export class FakeGuild {
     ),
   }));
 
-  /** Role the bot's member holds; its position bounds what Biri can manage. */
+  /** Role the bot's member holds; its position bounds what Ocean can manage. */
   botRole: FakeRole;
 
   constructor(opts: { botPermissions?: bigint; botRolePosition?: number } = {}) {
@@ -369,7 +369,7 @@ export class FakeGuild {
 
     const owner = new FakeMember(this, { name: 'Sahip' });
     this.ownerId = owner.id;
-    const me = new FakeMember(this, { id: BOT_ID, name: 'Biri', bot: true });
+    const me = new FakeMember(this, { id: BOT_ID, name: 'Ocean', bot: true });
     this.members = {
       cache: new Collection([
         [owner.id, owner],
@@ -383,7 +383,7 @@ export class FakeGuild {
       }),
     };
     this.botRole = this.addRole({
-      name: 'Biri',
+      name: 'Ocean',
       position: opts.botRolePosition ?? 50,
       permissions:
         opts.botPermissions ??

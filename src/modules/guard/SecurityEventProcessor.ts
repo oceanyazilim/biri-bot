@@ -78,7 +78,7 @@ export class SecurityEventProcessor {
 
   /** Processes one audit log entry. Duplicate deliveries of the same entry are ignored. */
   async processAuditEntry(guild: Guild, entry: AuditEntryLike, attribution: 'GATEWAY_AUDIT' | 'FETCHED_AUDIT'): Promise<ProcessedEvent[]> {
-    // Biri's own administrative actions are never security events.
+    // Ocean's own administrative actions are never security events.
     if (entry.executorId && entry.executorId === guild.client.user?.id) return [];
     if (!this.processed.mark(`${guild.id}:${entry.id}`)) return [];
 
@@ -90,7 +90,7 @@ export class SecurityEventProcessor {
     } catch (error) {
       // Allow a later redelivery (e.g. the fallback fetch) to retry this entry.
       this.processed.forget(`${guild.id}:${entry.id}`);
-      this.deps.logger.error({ err: error, guildId: guild.id }, 'Guard ayarları okunamadı; olay işlenemedi');
+      this.deps.logger.error({ err: error, guildId: guild.id }, 'Failed to read Auto Guard settings; event not processed');
       return [];
     }
 
@@ -115,7 +115,7 @@ export class SecurityEventProcessor {
     try {
       settings = await this.deps.config.get(guild.id);
     } catch (error) {
-      this.deps.logger.error({ err: error, guildId: guild.id }, 'Guard ayarları okunamadı');
+      this.deps.logger.error({ err: error, guildId: guild.id }, 'Failed to read Auto Guard settings');
       return null;
     }
     if (!settings.enabled) return null;
@@ -140,8 +140,8 @@ export class SecurityEventProcessor {
   }
 
   /**
-   * A moderation action Biri performs on a moderator's behalf (e.g. `.ban`).
-   * Discord's audit log names Biri as the executor, so the moderator who issued
+   * A moderation action Ocean performs on a moderator's behalf (e.g. `.ban`).
+   * Discord's audit log names Ocean as the executor, so the moderator who issued
    * the command is recorded here as the verified executor instead — otherwise
    * a compromised moderator could mass-ban through the bot unnoticed.
    */
@@ -150,7 +150,7 @@ export class SecurityEventProcessor {
     try {
       settings = await this.deps.config.get(guild.id);
     } catch (error) {
-      this.deps.logger.error({ err: error, guildId: guild.id }, 'Guard ayarları okunamadı');
+      this.deps.logger.error({ err: error, guildId: guild.id }, 'Failed to read Auto Guard settings');
       return null;
     }
     if (!settings.enabled) return null;
@@ -189,7 +189,7 @@ export class SecurityEventProcessor {
         exemption = await this.deps.trust.exemptionFor(guild, event.executorId);
       } catch (error) {
         // Fail safe: without a trust decision we cannot be sure a sanction is justified.
-        this.deps.logger.error({ err: error, guildId: guild.id }, 'Güven listesi okunamadı; yaptırım devre dışı');
+        this.deps.logger.error({ err: error, guildId: guild.id }, 'Failed to read whitelist; enforcement disabled');
         exemption = 'TRUST_CHECK_FAILED';
       }
     }
@@ -245,7 +245,7 @@ export class SecurityEventProcessor {
       }
       eventId = row.id;
     } catch (error) {
-      this.deps.logger.error({ err: error, guildId: guild.id }, 'Güvenlik olayı veritabanına yazılamadı; işleme devam ediliyor');
+      this.deps.logger.error({ err: error, guildId: guild.id }, 'Failed to save security event to the database; continuing');
     }
 
     let outcome: IncidentOutcome | null = null;
@@ -270,7 +270,7 @@ export class SecurityEventProcessor {
       if (outcome && !outcome.duplicate) await this.deps.reporter.reportIncident(guild, outcome, report);
       else this.deps.reporter.reportEvent(guild, report);
     } catch (error) {
-      this.deps.logger.warn({ err: error, guildId: guild.id }, 'Güvenlik raporu gönderilemedi');
+      this.deps.logger.warn({ err: error, guildId: guild.id }, 'Failed to send security report');
     }
 
     return { event, severity, decision, exemption, count, outcome, recorded: true };

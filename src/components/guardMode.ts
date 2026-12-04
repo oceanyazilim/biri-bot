@@ -4,14 +4,14 @@ import { brandEmbed } from '../modules/logging/embeds';
 import type { ComponentHandler } from '../types/command';
 import { replyError } from '../utils/interactions';
 
-/** Confirmation for switching Guard to ACTIVE mode. */
+/** Confirmation for switching Auto Guard to ACTIVE mode. */
 export const guardModeHandler: ComponentHandler = {
   prefix: 'gm',
   async handle(interaction, app, [action, actorId]) {
     if (!interaction.isButton()) return;
-    if (interaction.user.id !== actorId) return replyError(interaction, 'Bu onay ekranı sana ait değil.');
+    if (interaction.user.id !== actorId) return replyError(interaction, 'This confirmation is not yours.');
     if (action !== 'confirm') {
-      await interaction.update({ embeds: [brandEmbed(COLORS.muted).setTitle('Aktif mod etkinleştirilmedi.')], components: [] });
+      await interaction.update({ embeds: [brandEmbed(COLORS.muted).setTitle('Active mode was not enabled.')], components: [] });
       return;
     }
     if (!(await requireGuardManager(interaction, app))) return;
@@ -20,13 +20,13 @@ export const guardModeHandler: ComponentHandler = {
     await app.reporter.recordConfigChange(
       interaction.guild,
       interaction.user.id,
-      `Koruma modu **${MODE_LABELS[previous.mode]}** → **${MODE_LABELS.ACTIVE}** (onaylı)`,
+      `Protection mode **${MODE_LABELS[previous.mode]}** → **${MODE_LABELS.ACTIVE}** (confirmed)`,
     );
     await interaction.update({
       embeds: [
         brandEmbed(COLORS.success)
-          .setTitle('🛡️ Aktif Koruma Etkinleştirildi')
-          .setDescription('Doğrulanmış kritik saldırılarda yönetilebilir roller otomatik olarak alınacak.'),
+          .setTitle('Active Protection Enabled')
+          .setDescription('Manageable roles will be removed automatically during verified critical attacks.'),
       ],
       components: [],
     });

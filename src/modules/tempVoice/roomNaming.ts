@@ -1,12 +1,8 @@
-import { DISCORD_CHANNEL_NAME_MAX, TEMP_VOICE_ROOM_PREFIX } from '../../config/constants';
+import { DEFAULT_ROOM_NAME_TEMPLATE, DISCORD_CHANNEL_NAME_MAX, TEMP_VOICE_ROOM_PREFIX } from '../../config/constants';
 
-const BACK_VOWELS_UNROUNDED = new Set(['a', 'ı']);
-const FRONT_VOWELS_UNROUNDED = new Set(['e', 'i']);
-const BACK_VOWELS_ROUNDED = new Set(['o', 'u']);
-const FRONT_VOWELS_ROUNDED = new Set(['ö', 'ü']);
-const ALL_VOWELS = new Set([...BACK_VOWELS_UNROUNDED, ...FRONT_VOWELS_UNROUNDED, ...BACK_VOWELS_ROUNDED, ...FRONT_VOWELS_ROUNDED]);
-
-const ROOM_WORD = 'Odası';
+const USERNAME_TOKEN = '{username}';
+const POSSESSIVE_TOKEN = `${USERNAME_TOKEN}'s`;
+const FALLBACK_NAME = 'Member';
 
 /** Removes control characters and collapses whitespace. */
 export function sanitizeName(raw: string): string {
@@ -16,66 +12,48 @@ export function sanitizeName(raw: string): string {
     .trim();
 }
 
-/** Truncates by code points so emoji and Turkish characters are never split. */
+/** Truncates by code points so emoji and other multi-unit characters are never split. */
 export function truncateCodePoints(value: string, max: number): string {
   const chars = Array.from(value);
   return chars.length <= max ? value : chars.slice(0, max).join('').trimEnd();
 }
 
 /**
- * Builds the Turkish genitive ("-ın/-in/-un/-ün", with buffer "n" after vowels)
- * following vowel harmony, e.g. Emirhan → Emirhan'ın, Ahmet → Ahmet'in,
- * Ayşe → Ayşe'nin. Returns null when the name has no usable Turkish vowel.
+ * Builds a room name from the template, e.g. "Alex" → "Alex's Channel".
+ * Names ending in s/S get a bare apostrophe ("James' Channel") when the
+ * template uses the "{username}'s" possessive. Always within Discord's
+ * channel name limit; an empty display name falls back to "Member".
  */
-export function turkishGenitive(name: string): string | null {
-  const chars = Array.from(name);
-  const lastChar = chars[chars.length - 1];
-  if (!lastChar || !/[\p{L}\p{N}]/u.test(lastChar)) return null;
-
-  const lower = name.toLocaleLowerCase('tr-TR');
-  const lowerChars = Array.from(lower);
-  let lastVowel: string | undefined;
-  for (let i = lowerChars.length - 1; i >= 0; i--) {
-    const char = lowerChars[i];
-    if (char && ALL_VOWELS.has(char)) {
-      lastVowel = char;
-      break;
-    }
+export function buildRoomName(displayName: string, template: string = DEFAULT_ROOM_NAME_TEMPLATE): string {
+  const clean = sanitizeName(displayName) || FALLBACK_NAME;
+  const prefixLength = Array.from(TEMP_VOICE_ROOM_PREFIX).length;
+  if (!template.includes(USERNAME_TOKEN)) {
+    return truncateCodePoints(`${TEMP_VOICE_ROOM_PREFIX}${sanitizeName(template) || clean}`, DISCORD_CHANNEL_NAME_MAX);
   }
-  if (!lastVowel) return null;
 
-  const endsWithVowel = ALL_VOWELS.has(lowerChars[lowerChars.length - 1] ?? '');
-  let vowel: string;
-  if (BACK_VOWELS_UNROUNDED.has(lastVowel)) vowel = 'ı';
-  else if (FRONT_VOWELS_UNROUNDED.has(lastVowel)) vowel = 'i';
-  else if (BACK_VOWELS_ROUNDED.has(lastVowel)) vowel = 'u';
-  else vowel = 'ü';
+  const occurrences = template.split(USERNAME_TOKEN).length - 1;
+  const fixedLength = prefixLength + Array.from(template.split(USERNAME_TOKEN).join('')).length;
+  const room = Math.max(1, Math.floor((DISCORD_CHANNEL_NAME_MAX - fixedLength) / occurrences));
+  const name = truncateCodePoints(clean, room);
 
-  return `${name}'${endsWithVowel ? 'n' : ''}${vowel}n`;
-}
-
-/** "🔊・Emirhan'ın Odası", always within Discord's channel name limit. */
-export function buildRoomName(displayName: string): string {
-  const clean = sanitizeName(displayName) || 'Kullanıcı';
-  const fixedLength = Array.from(TEMP_VOICE_ROOM_PREFIX).length + ` ${ROOM_WORD}`.length + 5; // 5 = longest suffix "'nın"+1
-  const name = truncateCodePoints(clean, DISCORD_CHANNEL_NAME_MAX - fixedLength);
-  const possessive = turkishGenitive(name);
-  const body = possessive ? `${possessive} ${ROOM_WORD}` : `${name} ${ROOM_WORD}`;
+  let body = template;
+  if (/[sS]$/.test(name)) body = body.split(POSSESSIVE_TOKEN).join(`${name}'`);
+  body = body.split(USERNAME_TOKEN).join(name);
   return truncateCodePoints(`${TEMP_VOICE_ROOM_PREFIX}${body}`, DISCORD_CHANNEL_NAME_MAX);
 }
 
 export type RoomNameValidation = { ok: true; name: string } | { ok: false; reason: string };
 
-/** Validates a user supplied room name for /isim and the settings modal. */
+/** Validates a user supplied room name for /voice rename and the settings modal. */
 export function validateCustomRoomName(raw: string): RoomNameValidation {
   const clean = sanitizeName(raw);
-  if (clean.length === 0) return { ok: false, reason: 'Oda adı boş olamaz.' };
+  if (clean.length === 0) return { ok: false, reason: 'The channel name cannot be empty.' };
   if (/(discord\.gg|discord(app)?\.com\/invite)\//i.test(clean)) {
-    return { ok: false, reason: 'Oda adında davet bağlantısı kullanılamaz.' };
+    return { ok: false, reason: 'The channel name cannot contain an invite link.' };
   }
-  const withPrefix = clean.startsWith(TEMP_VOICE_ROOM_PREFIX) ? clean : `${TEMP_VOICE_ROOM_PREFIX}${clean}`;
+  const withPrefix = TEMP_VOICE_ROOM_PREFIX && !clean.startsWith(TEMP_VOICE_ROOM_PREFIX) ? `${TEMP_VOICE_ROOM_PREFIX}${clean}` : clean;
   if (Array.from(withPrefix).length > DISCORD_CHANNEL_NAME_MAX) {
-    return { ok: false, reason: `Oda adı en fazla ${DISCORD_CHANNEL_NAME_MAX - Array.from(TEMP_VOICE_ROOM_PREFIX).length} karakter olabilir.` };
+    return { ok: false, reason: `The channel name can be at most ${DISCORD_CHANNEL_NAME_MAX - Array.from(TEMP_VOICE_ROOM_PREFIX).length} characters.` };
   }
   return { ok: true, name: withPrefix };
 }

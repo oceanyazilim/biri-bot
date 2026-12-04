@@ -4,16 +4,16 @@ export interface ParsedPrefixCommand {
 }
 
 /**
- * `.yargi 123 sebep` → { name: 'yargi', args: ['123', 'sebep'] }. Returns null for non-commands.
- * Names are folded so `.yargı`, `.YARGI` and `.yargi` are the same command.
+ * `.permaban 123 spam` → { name: 'permaban', args: ['123', 'spam'] }. Returns null for non-commands.
+ * Names are case-folded so `.PERMABAN` and `.permaban` are the same command.
  */
 export function parsePrefixCommand(content: string, prefix: string): ParsedPrefixCommand | null {
   if (!content.startsWith(prefix)) return null;
   const rest = content.slice(prefix.length);
-  // A space right after the prefix ("... ve sonra") is ordinary text, not a command.
+  // A space right after the prefix ("... and then") is ordinary text, not a command.
   if (rest.length === 0 || /^\s/.test(rest)) return null;
   const parts = rest.split(/\s+/).filter(Boolean);
-  const name = parts.shift()!.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i');
+  const name = parts.shift()!.toLowerCase();
   return { name, args: parts };
 }
 

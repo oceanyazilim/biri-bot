@@ -1,5 +1,5 @@
 import { PermissionFlagsBits, type Guild, type GuildMember, type VoiceBasedChannel } from 'discord.js';
-import { COLORS, MAX_ROOM_OVERWRITES, MAX_VOICE_USER_LIMIT } from '../../config/constants';
+import { COLORS, MAX_ROOM_OVERWRITES, MAX_VOICE_USER_LIMIT, TEMP_VOICE_CREATOR_NAME } from '../../config/constants';
 import { isBotOwner } from '../../config/owners';
 import type { TempVoiceRepository, TempVoiceRoom } from '../../database/repositories/types';
 import { BoundedTtlMap } from '../../utils/collections';
@@ -42,7 +42,7 @@ const done = (message: string): RoomActionResult => ({ ok: true, message });
 /**
  * Room management operations shared by slash commands and the control panel.
  * Every operation re-validates authorization; nothing here touches server-wide
- * permissions or membership — `/at` only disconnects from voice.
+ * permissions or membership — `/voice kick` only disconnects from voice.
  */
 export class RoomManager {
   private readonly renames = new BoundedTtlMap<string, number[]>(10_000, RENAME_WINDOW_MS);
@@ -61,7 +61,7 @@ export class RoomManager {
   private log(guildId: string, actorId: string, channelId: string, action: string): void {
     this.logSink?.(
       guildId,
-      brandEmbed(COLORS.primary).setTitle('🎛️ Oda İşlemi').setDescription(`${userMention(actorId)} • ${channelMention(channelId)}\n${action}`),
+      brandEmbed(COLORS.primary).setTitle('Voice Channel Action').setDescription(`${userMention(actorId)} • ${channelMention(channelId)}\n${action}`),
     );
   }
 
@@ -82,8 +82,8 @@ export class RoomManager {
 
     if (channelId) {
       const context = contextFor(this.service.getRoom(channelId));
-      if (!context) return fail('Bu oda artık mevcut değil.');
-      if (context.room.ownerId !== actor.id && !admin) return fail('Bu oda sana ait değil. Yalnızca oda sahibi bu odayı yönetebilir.');
+      if (!context) return fail('This voice channel no longer exists.');
+      if (context.room.ownerId !== actor.id && !admin) return fail('You do not own this voice channel. Only the owner can manage it.');
       return context;
     }
 
@@ -94,17 +94,17 @@ export class RoomManager {
       const owned = contextFor(room);
       if (owned) return owned;
     }
-    if (current) return fail('Bu oda sana ait değil. Yalnızca oda sahibi bu odayı yönetebilir.');
-    return fail('Yönetebileceğin bir geçici odan yok. Önce **➕・Oda Oluştur** kanalına katılarak bir oda oluştur.');
+    if (current) return fail('You do not own this voice channel. Only the owner can manage it.');
+    return fail(`You do not have a temporary voice channel to manage. Join **${TEMP_VOICE_CREATOR_NAME}** to create one.`);
   }
 
-  /** The room the actor owns, ignoring the administrator override (used by `/sese-cek`). */
+  /** The room the actor owns, ignoring the administrator override (used by `/voice pull` and `.pull`). */
   resolveOwned(actor: GuildMember): RoomContext | RoomActionResult {
     for (const room of this.service.roomsOwnedBy(actor.guild.id, actor.id)) {
       const channel = this.service.voiceChannel(actor.guild, room.channelId);
       if (channel) return { room, channel, actor, viaAdmin: false };
     }
-    return fail('Kullanıcı çekebilmek için kendi geçici odan olmalı. Önce **➕・Oda Oluştur** kanalına katılarak bir oda oluştur.');
+    return fail(`You need your own temporary voice channel to pull members. Join **${TEMP_VOICE_CREATOR_NAME}** to create one.`);
   }
 
   static isContext(value: RoomContext | RoomActionResult): value is RoomContext {
@@ -118,60 +118,60 @@ export class RoomManager {
 
   private async setFlags(ctx: RoomContext, data: { locked?: boolean; hidden?: boolean }, success: string, logText: string) {
     if (!this.botCan(ctx.channel, PermissionFlagsBits.ManageRoles) && !this.botCan(ctx.channel, PermissionFlagsBits.Administrator)) {
-      return fail('Botun bu kanalda **İzinleri Yönet** yetkisi yok.');
+      return fail('Ocean is missing the **Manage Permissions** permission in this channel.');
     }
     const previous = { locked: ctx.room.locked, hidden: ctx.room.hidden };
     const updated = await this.service.updateRoom(ctx.channel.id, data);
-    if (!updated) return fail('Oda kaydı bulunamadı.');
+    if (!updated) return fail('The voice channel record was not found.');
     try {
       await this.service.applyPermissions(ctx.channel.guild, ctx.channel.id);
     } catch (error) {
       await this.service.updateRoom(ctx.channel.id, previous);
-      this.logger.warn({ err: error, channelId: ctx.channel.id }, 'Oda izinleri uygulanamadı');
-      return fail(`Oda izinleri güncellenemedi: ${describeError(error)}`);
+      this.logger.warn({ err: error, channelId: ctx.channel.id }, 'Could not apply room permissions');
+      return fail(`Could not update channel permissions: ${describeError(error)}`);
     }
     this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, logText);
     return done(success);
   }
 
   lock(ctx: RoomContext) {
-    if (ctx.room.locked) return Promise.resolve(fail('Oda zaten kilitli.'));
-    return this.setFlags(ctx, { locked: true }, '🔒 Oda kilitlendi. Yeni kullanıcılar katılamaz; içerideki kullanıcılar kalabilir.', '🔒 Oda kilitlendi');
+    if (ctx.room.locked) return Promise.resolve(fail('The channel is already locked.'));
+    return this.setFlags(ctx, { locked: true }, 'Channel locked. New members cannot join; members already inside can stay.', 'Channel locked');
   }
 
   unlock(ctx: RoomContext) {
-    if (!ctx.room.locked) return Promise.resolve(fail('Oda zaten açık.'));
-    return this.setFlags(ctx, { locked: false }, '🔓 Odanın kilidi açıldı.', '🔓 Oda kilidi açıldı');
+    if (!ctx.room.locked) return Promise.resolve(fail('The channel is already unlocked.'));
+    return this.setFlags(ctx, { locked: false }, 'Channel unlocked.', 'Channel unlocked');
   }
 
   hide(ctx: RoomContext) {
-    if (ctx.room.hidden) return Promise.resolve(fail('Oda zaten gizli.'));
-    return this.setFlags(ctx, { hidden: true }, '🙈 Oda gizlendi. Sıradan üyeler odayı göremez.', '🙈 Oda gizlendi');
+    if (ctx.room.hidden) return Promise.resolve(fail('The channel is already hidden.'));
+    return this.setFlags(ctx, { hidden: true }, 'Channel hidden. Regular members can no longer see it.', 'Channel hidden');
   }
 
   show(ctx: RoomContext) {
-    if (!ctx.room.hidden) return Promise.resolve(fail('Oda zaten görünür.'));
-    return this.setFlags(ctx, { hidden: false }, '👁️ Oda tekrar görünür hâle getirildi.', '👁️ Oda görünür yapıldı');
+    if (!ctx.room.hidden) return Promise.resolve(fail('The channel is already visible.'));
+    return this.setFlags(ctx, { hidden: false }, 'Channel is visible again.', 'Channel shown');
   }
 
   /** Disconnects a member from the room's voice channel. Never kicks from the server. */
   async disconnect(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
-    if (target.id === ctx.actor.id) return fail('Kendini odadan atamazsın.');
-    if (target.id === ctx.channel.client.user.id) return fail('Biri odadan atılamaz.');
-    if (isBotOwner(target.id)) return fail('Sahibimi odadan atamam.');
-    if (target.voice.channelId !== ctx.channel.id) return fail(`${userMention(target.id)} şu anda bu odada değil.`);
-    if (target.id === ctx.room.ownerId && !ctx.viaAdmin) return fail('Oda sahibi odadan atılamaz.');
-    if (isProtectedStaff(target) && !isRoomAdmin(ctx.actor)) return fail('Sunucu yetkilileri odadan atılamaz.');
+    if (target.id === ctx.actor.id) return fail('You cannot kick yourself from the channel.');
+    if (target.id === ctx.channel.client.user.id) return fail('Ocean cannot be kicked from the channel.');
+    if (isBotOwner(target.id)) return fail('I cannot kick my owner from the channel.');
+    if (target.voice.channelId !== ctx.channel.id) return fail(`${userMention(target.id)} is not in this channel.`);
+    if (target.id === ctx.room.ownerId && !ctx.viaAdmin) return fail('The channel owner cannot be kicked.');
+    if (isProtectedStaff(target) && !isRoomAdmin(ctx.actor)) return fail('Server staff cannot be kicked from the channel.');
     if (!this.botCan(ctx.channel, PermissionFlagsBits.MoveMembers)) {
-      return fail('Botun bu kanalda **Üyeleri Taşı** yetkisi yok, kullanıcı odadan çıkarılamadı.');
+      return fail('Ocean is missing the **Move Members** permission in this channel, so the member could not be kicked.');
     }
     try {
-      await target.voice.disconnect(`Biri: ${ctx.actor.user.tag} odadan çıkardı`);
+      await target.voice.disconnect(`Ocean: kicked from the channel by ${ctx.actor.user.tag}`);
     } catch (error) {
-      return fail(`Kullanıcı odadan çıkarılamadı: ${describeError(error)}`);
+      return fail(`Could not kick the member from the channel: ${describeError(error)}`);
     }
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `👢 ${userMention(target.id)} ses odasından çıkarıldı`);
-    return done(`👢 ${userMention(target.id)} ses odasından çıkarıldı. (Sunucudan atılmadı.)`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `${userMention(target.id)} was kicked from the voice channel`);
+    return done(`${userMention(target.id)} was kicked from the voice channel. (They were not removed from the server.)`);
   }
 
   /**
@@ -180,131 +180,132 @@ export class RoomManager {
    * room owner may pull members in, never through the administrator override.
    */
   async pull(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
-    if (ctx.viaAdmin || ctx.room.ownerId !== ctx.actor.id) return fail('Odaya yalnızca oda sahibi kullanıcı çekebilir.');
-    if (target.id === ctx.actor.id) return fail('Kendini odana çekemezsin.');
-    if (target.id === ctx.channel.client.user.id) return fail('Biri odaya çekilemez.');
-    if (target.voice.channelId === ctx.channel.id) return fail(`${userMention(target.id)} zaten odanda.`);
+    if (ctx.viaAdmin || ctx.room.ownerId !== ctx.actor.id) return fail('Only the channel owner can pull members in.');
+    if (target.id === ctx.actor.id) return fail('You cannot pull yourself into your channel.');
+    if (target.id === ctx.channel.client.user.id) return fail('Ocean cannot be pulled into a channel.');
+    if (target.voice.channelId === ctx.channel.id) return fail(`${userMention(target.id)} is already in your channel.`);
     if (!target.voice.channelId) {
-      return fail(`${userMention(target.id)} şu anda bir ses kanalında değil. Discord yalnızca seste olan birini taşımaya izin verir.`);
+      return fail(`${userMention(target.id)} is not in a voice channel. Discord only allows moving members who are connected to voice.`);
     }
     const restrictions = await this.repo.listRestrictions(ctx.room.id);
-    if (restrictions.some((entry) => entry.userId === target.id)) return fail(`${userMention(target.id)} bu odada engelli. Önce engelini kaldır.`);
+    if (restrictions.some((entry) => entry.userId === target.id)) return fail(`${userMention(target.id)} is blocked from this channel. Unblock them first.`);
     if (ctx.channel.userLimit > 0 && this.service.humanCount(ctx.channel) >= ctx.channel.userLimit && !target.user.bot) {
-      return fail(`Oda dolu (${ctx.channel.userLimit} kişi). Önce limiti artır.`);
+      return fail(`The channel is full (${ctx.channel.userLimit} members). Raise the limit first.`);
     }
     if (!this.botCan(ctx.channel, PermissionFlagsBits.MoveMembers)) {
-      return fail('Botun bu kanalda **Üyeleri Taşı** yetkisi yok, kullanıcı odaya çekilemedi.');
+      return fail('Ocean is missing the **Move Members** permission in this channel, so the member could not be pulled in.');
     }
     this.service.grantEntryPass(ctx.channel.id, target.id);
     try {
-      await target.voice.setChannel(ctx.channel, `Biri: ${ctx.actor.user.tag} odasına çekti`);
+      await target.voice.setChannel(ctx.channel, `Ocean: pulled into the channel by ${ctx.actor.user.tag}`);
     } catch (error) {
       this.service.revokeEntryPass(ctx.channel.id, target.id);
-      return fail(`Kullanıcı odaya çekilemedi: ${describeError(error)}`);
+      return fail(`Could not pull the member into the channel: ${describeError(error)}`);
     }
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `🎯 ${userMention(target.id)} odaya çekildi`);
-    return done(`🎯 ${userMention(target.id)} odana çekildi.`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `${userMention(target.id)} was pulled into the channel`);
+    return done(`${userMention(target.id)} was pulled into your channel.`);
   }
 
   async rename(ctx: RoomContext, rawName: string): Promise<RoomActionResult> {
     const validation = validateCustomRoomName(rawName);
     if (!validation.ok) return fail(validation.reason);
-    if (validation.name === ctx.channel.name) return fail('Oda zaten bu isimde.');
-    if (!this.botCan(ctx.channel, PermissionFlagsBits.ManageChannels)) return fail('Botun bu kanalda **Kanalları Yönet** yetkisi yok.');
+    if (validation.name === ctx.channel.name) return fail('The channel already has this name.');
+    if (!this.botCan(ctx.channel, PermissionFlagsBits.ManageChannels)) return fail('Ocean is missing the **Manage Channels** permission in this channel.');
 
     const now = Date.now();
     const history = (this.renames.get(ctx.channel.id) ?? []).filter((at) => now - at < RENAME_WINDOW_MS);
     if (history.length >= RENAME_MAX) {
       const waitSec = Math.ceil((RENAME_WINDOW_MS - (now - (history[0] ?? now))) / 1000);
-      return fail(`Discord sınırı: bir oda 10 dakikada en fazla ${RENAME_MAX} kez yeniden adlandırılabilir. ${Math.ceil(waitSec / 60)} dakika sonra tekrar dene.`);
+      const waitMin = Math.ceil(waitSec / 60);
+      return fail(`Discord limit: a channel can be renamed at most ${RENAME_MAX} times every 10 minutes. Try again in ${waitMin} minute${waitMin === 1 ? '' : 's'}.`);
     }
     history.push(now);
     this.renames.set(ctx.channel.id, history);
     try {
-      await ctx.channel.setName(validation.name, `Biri: ${ctx.actor.user.tag} yeniden adlandırdı`);
+      await ctx.channel.setName(validation.name, `Ocean: renamed by ${ctx.actor.user.tag}`);
     } catch (error) {
-      return fail(`Oda adı değiştirilemedi: ${describeError(error)}`);
+      return fail(`Could not rename the channel: ${describeError(error)}`);
     }
     await this.service.updateRoom(ctx.channel.id, { name: validation.name });
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `✏️ Oda adı **${validation.name}** olarak değiştirildi`);
-    return done(`✏️ Oda adı **${validation.name}** olarak değiştirildi.`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `Channel renamed to **${validation.name}**`);
+    return done(`Channel renamed to **${validation.name}**.`);
   }
 
   async setLimit(ctx: RoomContext, limit: number): Promise<RoomActionResult> {
     if (!Number.isInteger(limit) || limit < 0 || limit > MAX_VOICE_USER_LIMIT) {
-      return fail(`Kullanıcı limiti 0 ile ${MAX_VOICE_USER_LIMIT} arasında olmalı (0 = limitsiz).`);
+      return fail(`The user limit must be between 0 and ${MAX_VOICE_USER_LIMIT} (0 = unlimited).`);
     }
-    if (!this.botCan(ctx.channel, PermissionFlagsBits.ManageChannels)) return fail('Botun bu kanalda **Kanalları Yönet** yetkisi yok.');
+    if (!this.botCan(ctx.channel, PermissionFlagsBits.ManageChannels)) return fail('Ocean is missing the **Manage Channels** permission in this channel.');
     try {
-      await ctx.channel.setUserLimit(limit, `Biri: ${ctx.actor.user.tag}`);
+      await ctx.channel.setUserLimit(limit, `Ocean: ${ctx.actor.user.tag}`);
     } catch (error) {
-      return fail(`Limit değiştirilemedi: ${describeError(error)}`);
+      return fail(`Could not change the limit: ${describeError(error)}`);
     }
     await this.service.updateRoom(ctx.channel.id, { userLimit: limit });
-    const text = limit === 0 ? '♾️ Oda limiti kaldırıldı.' : `👥 Oda limiti **${limit}** olarak ayarlandı.`;
+    const text = limit === 0 ? 'User limit removed.' : `User limit set to **${limit}**.`;
     this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, text);
     return done(text);
   }
 
   async block(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
-    if (target.id === ctx.actor.id) return fail('Kendini engelleyemezsin.');
-    if (target.id === ctx.room.ownerId) return fail('Oda sahibi engellenemez.');
-    if (isBotOwner(target.id)) return fail('Sahibimi engelleyemem.');
-    if (target.user.bot) return fail('Botlar engellenemez.');
-    if (isProtectedStaff(target)) return fail('Sunucu yetkilileri oda engellemesinden etkilenmez.');
+    if (target.id === ctx.actor.id) return fail('You cannot block yourself.');
+    if (target.id === ctx.room.ownerId) return fail('The channel owner cannot be blocked.');
+    if (isBotOwner(target.id)) return fail('I cannot block my owner.');
+    if (target.user.bot) return fail('Bots cannot be blocked.');
+    if (isProtectedStaff(target)) return fail('Server staff are not affected by channel blocks.');
     if ((await this.service.projectedOverwriteCount(ctx.channel.guild, ctx.room, ctx.channel, target.id)) > MAX_ROOM_OVERWRITES) {
-      return fail('Bu oda için izin sınırına ulaşıldı. Önce bazı engelleri veya izinleri kaldır.');
+      return fail('This channel has reached its permission limit. Remove some blocks or permits first.');
     }
     const added = await this.repo.addRestriction(ctx.room.id, target.id, ctx.actor.id);
-    if (!added) return fail(`${userMention(target.id)} zaten engelli.`);
+    if (!added) return fail(`${userMention(target.id)} is already blocked.`);
     await this.repo.removeAllowed(ctx.room.id, target.id);
     const applied = await this.applyOrRollback(ctx, () => this.repo.removeRestriction(ctx.room.id, target.id));
     if (!applied.ok) return applied;
     if (target.voice.channelId === ctx.channel.id && this.botCan(ctx.channel, PermissionFlagsBits.MoveMembers)) {
-      await target.voice.disconnect('Biri: odadan engellendi').catch(() => undefined);
+      await target.voice.disconnect('Ocean: blocked from the channel').catch(() => undefined);
     }
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `⛔ ${userMention(target.id)} odadan engellendi`);
-    return done(`⛔ ${userMention(target.id)} bu odaya katılamaz. (Bu yalnızca odaya özeldir, sunucu yasağı değildir.)`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `${userMention(target.id)} was blocked from the channel`);
+    return done(`${userMention(target.id)} can no longer join this channel. (This only applies to this channel; it is not a server ban.)`);
   }
 
   async unblock(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
     const removed = await this.repo.removeRestriction(ctx.room.id, target.id);
-    if (!removed) return fail(`${userMention(target.id)} bu odada engelli değil.`);
+    if (!removed) return fail(`${userMention(target.id)} is not blocked from this channel.`);
     const applied = await this.applyOrRollback(ctx, async () => {
       await this.repo.addRestriction(ctx.room.id, target.id, ctx.actor.id);
     });
     if (!applied.ok) return applied;
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `✅ ${userMention(target.id)} engeli kaldırıldı`);
-    return done(`✅ ${userMention(target.id)} için oda engeli kaldırıldı.`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `${userMention(target.id)} was unblocked`);
+    return done(`${userMention(target.id)} was unblocked from this channel.`);
   }
 
   async allow(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
-    if (target.id === ctx.room.ownerId) return fail('Oda sahibinin zaten tam erişimi var.');
-    if (target.user.bot) return fail('Botlara özel oda izni verilemez.');
+    if (target.id === ctx.room.ownerId) return fail('The channel owner already has full access.');
+    if (target.user.bot) return fail('Bots cannot be given a channel permit.');
     if ((await this.service.projectedOverwriteCount(ctx.channel.guild, ctx.room, ctx.channel, target.id)) > MAX_ROOM_OVERWRITES) {
-      return fail('Bu oda için izin sınırına ulaşıldı. Önce bazı engelleri veya izinleri kaldır.');
+      return fail('This channel has reached its permission limit. Remove some blocks or permits first.');
     }
     const added = await this.repo.addAllowed(ctx.room.id, target.id, ctx.actor.id);
-    if (!added) return fail(`${userMention(target.id)} zaten özel erişime sahip.`);
+    if (!added) return fail(`${userMention(target.id)} already has a permit.`);
     const wasBlocked = await this.repo.removeRestriction(ctx.room.id, target.id);
     const applied = await this.applyOrRollback(ctx, async () => {
       await this.repo.removeAllowed(ctx.room.id, target.id);
       if (wasBlocked) await this.repo.addRestriction(ctx.room.id, target.id, ctx.actor.id);
     });
     if (!applied.ok) return applied;
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `🎟️ ${userMention(target.id)} kullanıcısına özel erişim verildi`);
-    return done(`🎟️ ${userMention(target.id)} artık oda kilitli veya gizli olsa bile katılabilir.`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `${userMention(target.id)} was given a permit`);
+    return done(`${userMention(target.id)} can now join even while the channel is locked or hidden.`);
   }
 
   async disallow(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
     const removed = await this.repo.removeAllowed(ctx.room.id, target.id);
-    if (!removed) return fail(`${userMention(target.id)} için özel erişim bulunmuyor.`);
+    if (!removed) return fail(`${userMention(target.id)} does not have a permit.`);
     const applied = await this.applyOrRollback(ctx, async () => {
       await this.repo.addAllowed(ctx.room.id, target.id, ctx.actor.id);
     });
     if (!applied.ok) return applied;
-    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `🚫 ${userMention(target.id)} özel erişimi kaldırıldı`);
-    return done(`🚫 ${userMention(target.id)} kullanıcısının özel oda erişimi kaldırıldı.`);
+    this.log(ctx.channel.guild.id, ctx.actor.id, ctx.channel.id, `Permit removed for ${userMention(target.id)}`);
+    return done(`The permit for ${userMention(target.id)} was removed.`);
   }
 
   private async applyOrRollback(ctx: RoomContext, rollback: () => Promise<unknown>): Promise<RoomActionResult> {
@@ -313,28 +314,52 @@ export class RoomManager {
       return done('');
     } catch (error) {
       await rollback().catch(() => undefined);
-      this.logger.warn({ err: error, channelId: ctx.channel.id }, 'Oda izinleri uygulanamadı');
-      return fail(`Oda izinleri güncellenemedi: ${describeError(error)}`);
+      this.logger.warn({ err: error, channelId: ctx.channel.id }, 'Could not apply room permissions');
+      return fail(`Could not update channel permissions: ${describeError(error)}`);
     }
   }
 
   async transfer(ctx: RoomContext, target: GuildMember): Promise<RoomActionResult> {
-    if (target.user.bot) return fail('Sahiplik bir bota devredilemez.');
-    if (target.id === ctx.room.ownerId) return fail(`${userMention(target.id)} zaten odanın sahibi.`);
-    if (target.voice.channelId !== ctx.channel.id) return fail('Yeni sahip şu anda odada bulunmalı.');
+    if (target.user.bot) return fail('Ownership cannot be transferred to a bot.');
+    if (target.id === ctx.room.ownerId) return fail(`${userMention(target.id)} already owns this channel.`);
+    if (target.voice.channelId !== ctx.channel.id) return fail('The new owner must be in the channel.');
     const result = await this.service.transferOwnership(ctx.channel.guild, ctx.channel.id, target.id, {
       expectedOwnerId: ctx.room.ownerId,
       actorId: ctx.actor.id,
     });
-    if (result.ok) return done(`👑 Oda sahipliği ${userMention(target.id)} kullanıcısına devredildi.`);
-    switch (result.reason) {
+    if (result.ok) return done(`Channel ownership was transferred to ${userMention(target.id)}.`);
+    return fail(RoomManager.transferFailure(result.reason));
+  }
+
+  private static transferFailure(reason: string | undefined): string {
+    switch (reason) {
       case 'OWNER_CHANGED':
-        return fail('Oda sahipliği bu sırada değişti. Lütfen tekrar dene.');
+        return 'Channel ownership changed in the meantime. Please try again.';
       case 'NOT_IN_ROOM':
-        return fail('Yeni sahip şu anda odada bulunmalı.');
+        return 'The new owner must be in the channel.';
       default:
-        return fail('Oda bulunamadı.');
+        return 'The voice channel was not found.';
     }
+  }
+
+  /**
+   * Lets a member take over the temp room they are in once its owner has left
+   * the channel. Ownership moves through the same guarded transfer as /voice transfer.
+   */
+  async claim(actor: GuildMember): Promise<RoomActionResult> {
+    const room = this.service.getRoom(actor.voice.channelId);
+    const channel = room && room.guildId === actor.guild.id ? this.service.voiceChannel(actor.guild, room.channelId) : null;
+    if (!room || !channel) return fail('You are not in a temporary voice channel.');
+    if (room.ownerId === actor.id) return fail('You already own this channel.');
+    if (actor.user.bot) return fail('Ownership cannot be transferred to a bot.');
+    if (channel.members.has(room.ownerId)) return fail('The owner is still in the channel.');
+    const result = await this.service.transferOwnership(actor.guild, channel.id, actor.id, {
+      expectedOwnerId: room.ownerId,
+      actorId: actor.id,
+    });
+    if (!result.ok) return fail(RoomManager.transferFailure(result.reason));
+    this.log(actor.guild.id, actor.id, channel.id, `${userMention(actor.id)} claimed the channel`);
+    return done(`You now own ${channelMention(channel.id)}.`);
   }
 
   async close(ctx: RoomContext): Promise<RoomActionResult> {
@@ -342,10 +367,10 @@ export class RoomManager {
       reason: ctx.viaAdmin ? 'admin' : 'owner',
       actorId: ctx.actor.id,
     });
-    return deleted ? done('🗑️ Oda kapatıldı.') : fail('Oda kapatılamadı. Botun **Kanalları Yönet** yetkisini kontrol et.');
+    return deleted ? done('Channel closed.') : fail('The channel could not be closed. Check that Ocean has the **Manage Channels** permission.');
   }
 
-  /** Room details for /oda and the control panel. */
+  /** Room details for /voice info and the control panel. */
   async details(guild: Guild, room: TempVoiceRoom, channel: VoiceBasedChannel) {
     const [restrictions, allowed] = await Promise.all([this.repo.listRestrictions(room.id), this.repo.listAllowed(room.id)]);
     return {

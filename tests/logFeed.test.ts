@@ -9,7 +9,7 @@ import { createSilentLogger } from '../src/utils/logger';
 import { asDiscord, BOT_ID, FakeGuild } from './fakes/discord';
 import { createGuardHarness } from './fakes/guardHarness';
 
-const ctx: FeedContext = { guildId: '111111111111111111', channelName: () => 'genel', roleName: () => 'Moderatör' };
+const ctx: FeedContext = { guildId: '111111111111111111', channelName: () => 'general', roleName: () => 'Moderator' };
 
 const entry = (action: AuditLogEvent, changes: AuditEntryLike['changes'] = [], extra?: Partial<AuditEntryLike> & { target?: unknown }) => ({
   id: '555555555555555555',
@@ -27,8 +27,8 @@ const render = (e: ReturnType<typeof entry>) => {
 };
 
 describe('permission names', () => {
-  it('uses Turkish names', () => {
-    expect(permissionNames(PermissionFlagsBits.Administrator | PermissionFlagsBits.SendMessages)).toEqual(['Yönetici', 'Mesaj Gönder']);
+  it('uses the English Discord names', () => {
+    expect(permissionNames(PermissionFlagsBits.Administrator | PermissionFlagsBits.SendMessages)).toEqual(['Administrator', 'Send Messages']);
   });
 });
 
@@ -36,15 +36,15 @@ describe('audit formatter', () => {
   it('channel edits list each change with readable values', () => {
     const { kind, text } = render(
       entry(AuditLogEvent.ChannelUpdate, [
-        { key: 'name', old: 'sohbet', new: 'genel-sohbet' },
+        { key: 'name', old: 'chat', new: 'general-chat' },
         { key: 'rate_limit_per_user', old: 0, new: 10 },
       ]),
     );
     expect(kind).toBe('CHANNEL');
-    expect(text).toContain('Kanal Düzenlendi');
+    expect(text).toContain('Channel Updated');
     expect(text).toContain('<@222222222222222222>');
-    expect(text).toContain('`sohbet` → `genel-sohbet`');
-    expect(text).toContain('Yavaş mod:** Kapalı → 10 saniye');
+    expect(text).toContain('`chat` → `general-chat`');
+    expect(text).toContain('Slowmode:** Off → 10 seconds');
   });
 
   it('role edits show added and removed permissions by name', () => {
@@ -55,10 +55,10 @@ describe('audit formatter', () => {
       ]),
     );
     expect(kind).toBe('ROLE');
-    expect(text).toContain('Eklenen İzinler');
-    expect(text).toContain('Yönetici');
-    expect(text).toContain('Kaldırılan İzinler');
-    expect(text).toContain('Mesaj Gönder');
+    expect(text).toContain('Permissions Added');
+    expect(text).toContain('Administrator');
+    expect(text).toContain('Permissions Removed');
+    expect(text).toContain('Send Messages');
     expect(text).toContain('#ff0000');
   });
 
@@ -66,22 +66,22 @@ describe('audit formatter', () => {
     const { kind, text } = render(
       entry(AuditLogEvent.MemberRoleUpdate, [
         { key: '$add', new: [{ id: '444444444444444444', name: 'VIP' }] },
-        { key: '$remove', new: [{ id: '666666666666666666', name: 'Yeni' }] },
+        { key: '$remove', new: [{ id: '666666666666666666', name: 'Newcomer' }] },
       ]),
     );
     expect(kind).toBe('ROLE');
-    expect(text).toContain('Verilen Roller');
+    expect(text).toContain('Roles Added');
     expect(text).toContain('VIP');
-    expect(text).toContain('Alınan Roller');
+    expect(text).toContain('Roles Removed');
   });
 
   it('timeouts get a dedicated title and end time', () => {
     const until = new Date(Date.now() + 3600_000).toISOString();
     const applied = render(entry(AuditLogEvent.MemberUpdate, [{ key: 'communication_disabled_until', new: until }]));
     expect(applied.kind).toBe('MEMBER');
-    expect(applied.text).toContain('Zaman Aşımı Uygulandı');
+    expect(applied.text).toContain('Member Timeout Applied');
     const lifted = render(entry(AuditLogEvent.MemberUpdate, [{ key: 'communication_disabled_until', old: until }]));
-    expect(lifted.text).toContain('Zaman Aşımı Kaldırıldı');
+    expect(lifted.text).toContain('Member Timeout Removed');
   });
 
   it('channel permission overwrites show allowed, denied and reset permissions', () => {
@@ -96,9 +96,9 @@ describe('audit formatter', () => {
       ),
     );
     expect(text).toContain('@everyone');
-    expect(text).toContain('İzin Verildi');
-    expect(text).toContain('Engellendi');
-    expect(text).toContain('Dosya Ekle');
+    expect(text).toContain('Allowed');
+    expect(text).toContain('Denied');
+    expect(text).toContain('Attach Files');
   });
 
   it('routes moderation, messages and server settings to the right channels', () => {
@@ -107,9 +107,9 @@ describe('audit formatter', () => {
     expect(render(entry(AuditLogEvent.MessageBulkDelete)).kind).toBe('MESSAGE');
     expect(render(entry(AuditLogEvent.MemberMove, [], { extra: { channel: { id: '777777777777777777' }, count: 3 } })).kind).toBe('VOICE');
     expect(render(entry(AuditLogEvent.WebhookCreate)).kind).toBe('WEBHOOK');
-    const guild = render(entry(AuditLogEvent.GuildUpdate, [{ key: 'name', old: 'Eski', new: 'Yeni' }]));
+    const guild = render(entry(AuditLogEvent.GuildUpdate, [{ key: 'name', old: 'Old', new: 'New' }]));
     expect(guild.kind).toBe('GENERAL');
-    expect(guild.text).toContain('Sunucu adı');
+    expect(guild.text).toContain('Server name');
     expect(render(entry(AuditLogEvent.InviteCreate, [{ key: 'code', new: 'abc123' }, { key: 'max_uses', new: 0 }])).text).toContain('discord.gg/abc123');
   });
 
@@ -132,7 +132,7 @@ describe('AuditLogFeed', () => {
     return { sink, feed, guild: asDiscord<Guild>(guild) };
   };
 
-  it('logs actions of people, not Biri itself', async () => {
+  it('logs actions of people, not Ocean itself', async () => {
     const { sink, feed, guild } = feedFor();
     expect(await feed.handle(guild, entry(AuditLogEvent.ChannelCreate))).toBe(true);
     expect(sink.enqueue).toHaveBeenCalledWith(guild.id, 'CHANNEL', expect.anything());
@@ -155,7 +155,7 @@ describe('Guard and the audit feed do not duplicate logs', () => {
 
   it('Guard still logs events that have no audit entry', async () => {
     const h = await createGuardHarness();
-    await h.guard.onChannelDelete(asDiscord<NonThreadGuildBasedChannel>(h.guild.addTextChannel('kayıp')));
+    await h.guard.onChannelDelete(asDiscord<NonThreadGuildBasedChannel>(h.guild.addTextChannel('lost')));
     expect(h.dispatcher.enqueue.mock.calls.some((call) => call[1] === 'CHANNEL')).toBe(true);
   });
 
@@ -163,7 +163,7 @@ describe('Guard and the audit feed do not duplicate logs', () => {
     const h = await createGuardHarness();
     const listener = vi.fn(async () => true);
     h.guard.setFetchedEntryListener(listener);
-    const channel = h.guild.addTextChannel('silinecek');
+    const channel = h.guild.addTextChannel('to-delete');
     h.guild.audit({ action: AuditLogEvent.ChannelDelete, executorId: h.attacker.id, targetId: channel.id });
     await h.guard.onChannelDelete(asDiscord<NonThreadGuildBasedChannel>(channel));
     expect(listener).toHaveBeenCalledTimes(1);
@@ -198,9 +198,9 @@ describe('ActivityLogger', () => {
     await h.logger.voice(h.state('100000000000000002'), h.state(null), null);
     expect(h.sink.enqueue).toHaveBeenCalledTimes(3);
     expect(h.sink.enqueue.mock.calls.every((call) => call[1] === 'VOICE')).toBe(true);
-    expect(h.text()).toContain('Katıldı');
-    expect(h.text()).toContain('Değiştirdi');
-    expect(h.text()).toContain('Ayrıldı');
+    expect(h.text()).toContain('Joined Voice Channel');
+    expect(h.text()).toContain('Switched Voice Channel');
+    expect(h.text()).toContain('Left Voice Channel');
   });
 
   it('treats the creator channel as invisible', async () => {
@@ -209,7 +209,7 @@ describe('ActivityLogger', () => {
     await h.logger.voice(h.state(null), h.state(creator), creator); // joined creator: nothing yet
     await h.logger.voice(h.state(creator), h.state('100000000000000003'), creator); // moved into own room
     expect(h.sink.enqueue).toHaveBeenCalledTimes(1);
-    expect(h.text()).toContain('Ses Kanalına Katıldı');
+    expect(h.text()).toContain('Joined Voice Channel');
   });
 
   it('ignores bots and mute/deafen-only updates', async () => {
@@ -229,24 +229,24 @@ describe('ActivityLogger', () => {
     };
     await h.logger.memberJoin(asDiscord<GuildMember>(member));
     expect(h.sink.enqueue).toHaveBeenCalledWith(h.guild.id, 'MEMBER', expect.anything());
-    expect(h.text()).toContain('Yeni hesap');
+    expect(h.text()).toContain('New account');
     expect(h.text()).toContain('120');
   });
 
   it('logs deleted messages with content and skips unchanged edits', async () => {
     const h = setup();
     const base = { id: '1', guildId: h.guild.id, channelId: '200000000000000000', webhookId: null, partial: false, createdAt: new Date(), attachments: new Collection(), url: 'https://discord.com/x', author: { id: h.member.id, bot: false, tag: 'Ali#0' } };
-    await h.logger.messageDelete(asDiscord<Message>({ ...base, content: 'merhaba dünya' }));
+    await h.logger.messageDelete(asDiscord<Message>({ ...base, content: 'hello world' }));
     expect(h.sink.enqueue).toHaveBeenCalledWith(h.guild.id, 'MESSAGE', expect.anything());
-    expect(h.text()).toContain('merhaba dünya');
+    expect(h.text()).toContain('hello world');
 
-    await h.logger.messageUpdate(asDiscord<Message>({ ...base, content: 'aynı' }), asDiscord<Message>({ ...base, content: 'aynı' }));
+    await h.logger.messageUpdate(asDiscord<Message>({ ...base, content: 'same' }), asDiscord<Message>({ ...base, content: 'same' }));
     expect(h.sink.enqueue).toHaveBeenCalledTimes(1);
-    await h.logger.messageUpdate(asDiscord<Message>({ ...base, content: 'önce' }), asDiscord<Message>({ ...base, content: 'sonra' }));
-    expect(h.text()).toContain('önce');
-    expect(h.text()).toContain('sonra');
+    await h.logger.messageUpdate(asDiscord<Message>({ ...base, content: 'before' }), asDiscord<Message>({ ...base, content: 'after' }));
+    expect(h.text()).toContain('before');
+    expect(h.text()).toContain('after');
 
-    await h.logger.messageDelete(asDiscord<Message>({ ...base, content: 'bot', author: { id: BOT_ID, bot: true, tag: 'Biri#0' } }));
+    await h.logger.messageDelete(asDiscord<Message>({ ...base, content: 'bot', author: { id: BOT_ID, bot: true, tag: 'Ocean#0' } }));
     expect(h.sink.enqueue).toHaveBeenCalledTimes(2);
   });
 });

@@ -39,14 +39,14 @@ export interface StripOutcome {
 }
 
 export const BLOCKED_REASON_TEXT: Record<BlockedReason, string> = {
-  MANAGED: 'Entegrasyon/abonelik rolü (Discord tarafından yönetiliyor)',
-  HIERARCHY: 'Rol, botun en yüksek rolüyle aynı seviyede veya üzerinde',
+  MANAGED: 'Integration or subscription role (managed by Discord)',
+  HIERARCHY: "Role is at or above the bot's highest role",
 };
 
 export const REFUSAL_TEXT: Record<StripRefusal, string> = {
-  SERVER_OWNER: 'Sunucu sahibine yaptırım uygulanamaz',
-  MISSING_PERMISSION: 'Botun **Rolleri Yönet** yetkisi yok',
-  NO_BOT_MEMBER: 'Bot üyesi sunucuda bulunamadı',
+  SERVER_OWNER: 'Actions cannot be taken against the server owner',
+  MISSING_PERMISSION: 'The bot is missing the **Manage Roles** permission',
+  NO_BOT_MEMBER: 'The bot member could not be found in the server',
 };
 
 export function isPrivilegedRole(role: Pick<Role, 'permissions'>): boolean {
@@ -54,7 +54,7 @@ export function isPrivilegedRole(role: Pick<Role, 'permissions'>): boolean {
 }
 
 /**
- * Captures a member's roles and decides which of them Biri can legitimately
+ * Captures a member's roles and decides which of them Ocean can legitimately
  * remove under Discord's hierarchy rules. Nothing is modified here.
  */
 export function planStrip(member: GuildMember): StripPlan {
@@ -115,8 +115,8 @@ export async function executeStrip(member: GuildMember, plan: StripPlan, reason:
       results: blockedResults(),
       reason:
         plan.entries.length === 0
-          ? 'Kullanıcının alınabilecek bir rolü yok; yetkisi başka bir kaynaktan geliyor olabilir'
-          : 'Kullanıcının tüm rolleri botun yönetebileceği seviyenin üzerinde',
+          ? 'The user has no removable roles; their permissions may come from another source'
+          : "All of the user's roles are above what the bot can manage",
       privilegedRemaining,
     };
   }
@@ -136,7 +136,7 @@ export async function executeStrip(member: GuildMember, plan: StripPlan, reason:
   if (remaining) {
     for (const roleId of removableIds) {
       const removed = !remaining.has(roleId);
-      results.push({ roleId, removed, failureReason: removed ? null : 'Rol kaldırılamadı (bilinmeyen neden)' });
+      results.push({ roleId, removed, failureReason: removed ? null : 'Role could not be removed (unknown reason)' });
     }
   } else {
     for (const roleId of removableIds) {
@@ -166,7 +166,7 @@ export async function executeStrip(member: GuildMember, plan: StripPlan, reason:
   return {
     status,
     results,
-    reason: notRemoved.length === 0 ? null : `${notRemoved.length} rol kaldırılamadı${privilegedRemaining > 0 ? ` (${privilegedRemaining} tanesi yetkili rol)` : ''}`,
+    reason: notRemoved.length === 0 ? null : `${notRemoved.length} role(s) could not be removed${privilegedRemaining > 0 ? ` (${privilegedRemaining} privileged)` : ''}`,
     privilegedRemaining,
   };
 }

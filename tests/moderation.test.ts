@@ -20,10 +20,10 @@ import { createGuardHarness, type GuardHarnessOptions } from './fakes/guardHarne
 async function modHarness(options: GuardHarnessOptions = {}) {
   const h = await createGuardHarness(options);
   const moderation = new ModerationService(h.processor, createSilentLogger(), h.selfActions);
-  const modRole = h.guild.addRole({ name: 'Moderatör', position: 15, permissions: PermissionFlagsBits.BanMembers | PermissionFlagsBits.KickMembers });
-  const moderator = h.guild.addMember({ name: 'Moderatör', roles: [modRole] });
-  const victim = h.guild.addMember({ name: 'Kurban', roles: [h.memberRole] });
-  const run = (action: ModerationAction, targetId: string, by: FakeMember = moderator, reason: string | null = 'kural ihlali') =>
+  const modRole = h.guild.addRole({ name: 'Moderator', position: 15, permissions: PermissionFlagsBits.BanMembers | PermissionFlagsBits.KickMembers });
+  const moderator = h.guild.addMember({ name: 'Moderator', roles: [modRole] });
+  const victim = h.guild.addMember({ name: 'Victim', roles: [h.memberRole] });
+  const run = (action: ModerationAction, targetId: string, by: FakeMember = moderator, reason: string | null = 'rule violation') =>
     moderation.execute({ action, guild: h.discordGuild, moderator: asDiscord<GuildMember>(by), targetId, reason, invocationId: nextSnowflake() });
   return { ...h, moderation, modRole, moderator, victim, run };
 }
@@ -33,8 +33,8 @@ describe('ban / kick', () => {
     const h = await modHarness();
     const result = await h.run('BAN', h.victim.id);
     expect(result.ok).toBe(true);
-    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining(`Moderatör#0 (${h.moderator.id}): kural ihlali`), deleteMessageSeconds: 0 });
-    expect(h.victim.send).toHaveBeenCalled();
+    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining(`Moderator#0 (${h.moderator.id}): rule violation`), deleteMessageSeconds: 0 });
+    expect(h.victim.send).toHaveBeenCalledWith(expect.stringContaining(`You have been banned from **${h.guild.name}**.\nReason: rule violation`));
   });
 
   it('kicks a member from the server', async () => {
@@ -54,16 +54,16 @@ describe('ban / kick', () => {
 
   it('requires the matching permission', async () => {
     const h = await modHarness();
-    const regular = h.guild.addMember({ name: 'Sıradan' });
+    const regular = h.guild.addMember({ name: 'Regular' });
     const ban = await h.run('BAN', h.victim.id, regular);
     expect(ban).toMatchObject({ ok: false });
-    expect(ban.message).toContain('Üyeleri Yasakla');
+    expect(ban.message).toContain('Ban Members');
     expect(h.guild.bans.create).not.toHaveBeenCalled();
   });
 
   it('enforces role hierarchy, self, owner and bot protection', async () => {
     const h = await modHarness();
-    const peer = h.guild.addMember({ name: 'Eşit', roles: [h.modRole] });
+    const peer = h.guild.addMember({ name: 'Peer', roles: [h.modRole] });
     expect((await h.run('BAN', peer.id)).ok).toBe(false); // same level
     expect((await h.run('BAN', h.attacker.id)).ok).toBe(false); // higher (admin role at 20)
     expect((await h.run('BAN', h.moderator.id)).ok).toBe(false);
@@ -72,14 +72,27 @@ describe('ban / kick', () => {
     expect(h.guild.bans.create).not.toHaveBeenCalled();
   });
 
-  it('refuses targets above Biri even for the owner', async () => {
+  it('refuses to moderate administrators unless the server owner asks', async () => {
     const h = await modHarness();
-    const top = h.guild.addRole({ name: 'Zirve', position: 70 });
-    const high = h.guild.addMember({ name: 'Yüksek', roles: [top] });
+    const adminRole = h.guild.addRole({ name: 'Staff Admin', position: 5, permissions: PermissionFlagsBits.Administrator });
+    const admin = h.guild.addMember({ name: 'Admin', roles: [adminRole] });
+    expect(await h.run('BAN', admin.id)).toMatchObject({ ok: false, message: 'You cannot moderate a server administrator.' });
+    expect(await h.run('KICK', admin.id)).toMatchObject({ ok: false, message: 'You cannot moderate a server administrator.' });
+    expect(h.guild.bans.create).not.toHaveBeenCalled();
+    expect(admin.kick).not.toHaveBeenCalled();
+
+    const owner = h.guild.members.cache.get(h.guild.ownerId)!;
+    expect((await h.run('BAN', admin.id, owner)).ok).toBe(true);
+  });
+
+  it('refuses targets above Ocean even for the owner', async () => {
+    const h = await modHarness();
+    const top = h.guild.addRole({ name: 'Top', position: 70 });
+    const high = h.guild.addMember({ name: 'High', roles: [top] });
     const owner = h.guild.members.cache.get(h.guild.ownerId)!;
     const result = await h.run('BAN', high.id, owner);
     expect(result.ok).toBe(false);
-    expect(result.message).toContain('Biri rolünü yukarı taşıyın');
+    expect(result.message).toContain('Move the Ocean role higher');
   });
 
   it('reports a missing bot permission', async () => {
@@ -87,7 +100,7 @@ describe('ban / kick', () => {
     h.guild.botRole.permissions.bitfield &= ~PermissionFlagsBits.BanMembers;
     h.guild.botRole.permissions.bitfield &= ~PermissionFlagsBits.Administrator;
     const result = await h.run('BAN', h.victim.id);
-    expect(result.message).toContain("Biri'nin **Üyeleri Yasakla** yetkisi yok");
+    expect(result.message).toContain('Ocean is missing the **Ban Members** permission');
   });
 });
 
@@ -95,9 +108,9 @@ describe('unban', () => {
   it('lifts an existing ban with an attributable reason', async () => {
     const h = await modHarness();
     expect((await h.run('BAN', h.victim.id)).ok).toBe(true);
-    const result = await h.run('UNBAN', h.victim.id, h.moderator, 'itiraz kabul edildi');
+    const result = await h.run('UNBAN', h.victim.id, h.moderator, 'appeal accepted');
     expect(result.ok).toBe(true);
-    expect(h.guild.bans.remove).toHaveBeenCalledWith(h.victim.id, expect.stringContaining(`(${h.moderator.id}): itiraz kabul edildi`));
+    expect(h.guild.bans.remove).toHaveBeenCalledWith(h.victim.id, expect.stringContaining(`(${h.moderator.id}): appeal accepted`));
     expect(h.guild.bannedIds.has(h.victim.id)).toBe(false);
   });
 
@@ -105,13 +118,13 @@ describe('unban', () => {
     const h = await modHarness();
     const result = await h.run('UNBAN', nextSnowflake());
     expect(result).toMatchObject({ ok: false });
-    expect(result.message).toContain('yasaklı değil');
+    expect(result.message).toContain('is not banned');
   });
 
   it('requires Ban Members and is not counted by Guard', async () => {
     const h = await modHarness({ mode: 'ACTIVE' });
-    const regular = h.guild.addMember({ name: 'Sıradan' });
-    expect((await h.run('UNBAN', h.victim.id, regular)).message).toContain('Üyeleri Yasakla');
+    const regular = h.guild.addMember({ name: 'Regular' });
+    expect((await h.run('UNBAN', h.victim.id, regular)).message).toContain('Ban Members');
 
     const ids = Array.from({ length: 5 }, () => nextSnowflake());
     for (const id of ids) h.guild.bannedIds.add(id);
@@ -125,7 +138,7 @@ describe('Guard sees bot-proxied moderation', () => {
   it('blocks the ban that completes a mass-ban burst and strips the moderator', async () => {
     const h = await modHarness({ mode: 'ACTIVE' });
     h.guild.botRole.permissions.bitfield |= PermissionFlagsBits.BanMembers;
-    const targets = Array.from({ length: 3 }, (_, i) => h.guild.addMember({ name: `Hedef${i}` }));
+    const targets = Array.from({ length: 3 }, (_, i) => h.guild.addMember({ name: `Target${i}` }));
     const results = [];
     for (const target of targets) results.push(await h.run('BAN', target.id));
 
@@ -191,31 +204,31 @@ describe('slash commands', () => {
     expect(json.map((c) => c.name)).toEqual(['ban', 'kick', 'unban']);
     expect(json[0]!.default_member_permissions).toBe(PermissionFlagsBits.BanMembers.toString());
     expect(json[1]!.default_member_permissions).toBe(PermissionFlagsBits.KickMembers.toString());
-    expect(JSON.stringify(json[0])).toContain('mesaj-sil');
+    expect(JSON.stringify(json[0])).toContain('delete-messages');
     expect(JSON.stringify(json[2])).toContain('"autocomplete":true');
   });
 
   it('/ban bans privately and passes the message deletion window', async () => {
     const h = await slashHarness();
-    const { interaction, thrown, text } = await h.invoke(banCommand, { kullanici: h.victim.id, sebep: 'reklam', 'mesaj-sil': 86_400 });
+    const { interaction, thrown, text } = await h.invoke(banCommand, { user: h.victim.id, reason: 'spam', 'delete-messages': 86_400 });
     expect(thrown).toBeNull();
     expect(interaction.deferReply).toHaveBeenCalledWith({ flags: 64 });
-    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining('reklam'), deleteMessageSeconds: 86_400 });
-    expect(text).toContain('Yasaklandı');
+    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining('spam'), deleteMessageSeconds: 86_400 });
+    expect(text).toContain('User Banned');
   });
 
   it('/kick explains refusals and marks them as handled', async () => {
     const h = await slashHarness();
-    const { thrown, text } = await h.invoke(kickCommand, { kullanici: h.guild.ownerId });
-    expect(text).toContain('Sunucu sahibini');
+    const { thrown, text } = await h.invoke(kickCommand, { user: h.guild.ownerId });
+    expect(text).toContain('You cannot kick the server owner.');
     expect(thrown).toMatchObject({ handled: true });
   });
 
   it('/unban accepts an id or mention and rejects free text', async () => {
     const h = await slashHarness();
     h.guild.bannedIds.add(h.victim.id);
-    expect((await h.invoke(unbanCommand, { kullanici: `<@${h.victim.id}>` })).text).toContain('Yasak Kaldırıldı');
-    const bad = await h.invoke(unbanCommand, { kullanici: 'birisi' });
+    expect((await h.invoke(unbanCommand, { user: `<@${h.victim.id}>` })).text).toContain('Ban Lifted');
+    const bad = await h.invoke(unbanCommand, { user: 'someone' });
     expect(bad.interaction.reply).toHaveBeenCalled();
     expect(h.guild.bans.remove).toHaveBeenCalledTimes(1);
   });
@@ -223,7 +236,7 @@ describe('slash commands', () => {
   it('/unban autocompletes from the ban list', async () => {
     const h = await modHarness();
     const bans = new Collection([
-      ['300000000000000001', { user: { id: '300000000000000001', tag: 'Spammer#0' }, reason: 'reklam' }],
+      ['300000000000000001', { user: { id: '300000000000000001', tag: 'Spammer#0' }, reason: 'spam' }],
       ['300000000000000002', { user: { id: '300000000000000002', tag: 'Troll#0' }, reason: null }],
     ]);
     const guild = { id: nextSnowflake(), bans: { fetch: vi.fn(async () => bans) } };
@@ -237,7 +250,7 @@ describe('slash commands', () => {
     expect((respond.mock.calls.at(-1) as unknown[])[0]).toHaveLength(2);
     expect(guild.bans.fetch).toHaveBeenCalledTimes(1); // cached between keystrokes
     forgetBans(guild.id);
-    await ask('spam');
+    await ask('spammer');
     expect(guild.bans.fetch).toHaveBeenCalledTimes(2);
     void h;
   });
@@ -248,20 +261,20 @@ describe('nuke', () => {
     const h = await modHarness(options);
     h.modRole.permissions.bitfield |= PermissionFlagsBits.ManageChannels;
     const nuke = (channel: FakeTextChannel, by: FakeMember = h.moderator) =>
-      h.moderation.nuke({ guild: h.discordGuild, moderator: asDiscord<GuildMember>(by), channel: asDiscord<NukeableChannel>(channel), reason: 'reklam', invocationId: nextSnowflake() });
+      h.moderation.nuke({ guild: h.discordGuild, moderator: asDiscord<GuildMember>(by), channel: asDiscord<NukeableChannel>(channel), reason: 'spam', invocationId: nextSnowflake() });
     return { ...h, nuke };
   }
 
   it('recreates the channel in place and deletes the original', async () => {
     const h = await nukeHarness();
-    const channel = h.guild.addTextChannel('sohbet');
+    const channel = h.guild.addTextChannel('general-chat');
     channel.rawPosition = 4;
     const result = await h.nuke(channel);
     expect(result.ok).toBe(true);
-    expect(channel.delete).toHaveBeenCalledWith(expect.stringContaining(`(${h.moderator.id}): reklam`));
+    expect(channel.delete).toHaveBeenCalledWith(expect.stringContaining(`(${h.moderator.id}): spam`));
     expect(h.guild.channels.cache.has(channel.id)).toBe(false);
     const fresh = h.guild.channels.cache.get(result.channel!.id) as FakeTextChannel;
-    expect(fresh.name).toBe('sohbet');
+    expect(fresh.name).toBe('general-chat');
     expect(fresh.rawPosition).toBe(4);
     expect(fresh.sent).toHaveLength(1);
     expect(h.selfActions.isSelfAction(h.guild.id, 'CHANNEL_DELETE', channel.id)).toBe(true);
@@ -269,24 +282,24 @@ describe('nuke', () => {
 
   it('requires Manage Channels', async () => {
     const h = await nukeHarness();
-    const channel = h.guild.addTextChannel('sohbet');
+    const channel = h.guild.addTextChannel('general-chat');
     const result = await h.nuke(channel, h.victim);
-    expect(result.message).toContain('Kanalları Yönet');
+    expect(result.message).toContain('Manage Channels');
     expect(channel.clone).not.toHaveBeenCalled();
   });
 
   it('removes the copy when the original cannot be deleted', async () => {
     const h = await nukeHarness();
-    const channel = h.guild.addTextChannel('sohbet');
+    const channel = h.guild.addTextChannel('general-chat');
     channel.delete.mockRejectedValueOnce(new Error('Missing Permissions'));
     const result = await h.nuke(channel);
     expect(result.ok).toBe(false);
-    expect([...h.guild.channels.cache.values()].filter((c) => c.name === 'sohbet')).toHaveLength(1);
+    expect([...h.guild.channels.cache.values()].filter((c) => c.name === 'general-chat')).toHaveLength(1);
   });
 
   it('counts as channel deletion for Guard and blocks a mass nuke', async () => {
     const h = await nukeHarness({ mode: 'ACTIVE' });
-    const channels = Array.from({ length: 5 }, (_, i) => h.guild.addTextChannel(`kanal-${i}`));
+    const channels = Array.from({ length: 5 }, (_, i) => h.guild.addTextChannel(`channel-${i}`));
     const results = [];
     for (const channel of channels) results.push(await h.nuke(channel));
     expect(results.map((r) => r.ok)).toEqual([true, true, true, true, false]);
@@ -302,7 +315,7 @@ async function prefixHarness(options: GuardHarnessOptions = {}) {
   h.moderation.setLogSink((_guildId, embed, kind) => logs.push({ kind, embed: embed.toJSON() }));
   const audit: Array<{ command: string; success: boolean; options: string }> = [];
   const cooldowns = new CooldownService();
-  const env = { PREFIX: '.', YARGI_ALLOWED_USER_IDS: [] as string[] };
+  const env = { PREFIX: '.', PERMABAN_ALLOWED_USER_IDS: [] as string[] };
   const yargi = new YargiService(h.repos.yargi, createSilentLogger());
   yargi.setLogSink((_guildId, embed) => logs.push({ kind: 'MEMBER', embed: embed.toJSON() }));
   const app = asDiscord<App>({
@@ -321,64 +334,72 @@ async function prefixHarness(options: GuardHarnessOptions = {}) {
     return { reply, text: JSON.stringify(reply.mock.calls) };
   };
   /** A second moderator, so consecutive commands are not stopped by the per-user cooldown. */
-  const colleague = h.guild.addMember({ name: 'Yargıç', roles: [h.modRole] });
-  env.YARGI_ALLOWED_USER_IDS.push(h.moderator.id, colleague.id, h.guild.ownerId);
+  const colleague = h.guild.addMember({ name: 'Colleague', roles: [h.modRole] });
+  env.PERMABAN_ALLOWED_USER_IDS.push(h.moderator.id, colleague.id, h.guild.ownerId);
   return { ...h, env, yargi, logs, audit, say, colleague };
 }
 
-describe('prefix commands (.yargi / .unyargı)', () => {
-  it('parses names case- and dotless-i-insensitively', () => {
-    expect(parsePrefixCommand('.yargi 123 reklam yaptı', '.')).toEqual({ name: 'yargi', args: ['123', 'reklam', 'yaptı'] });
-    expect(parsePrefixCommand('.YARGI 123', '.')?.name).toBe('yargi');
-    expect(parsePrefixCommand('.unyargı 123', '.')?.name).toBe('unyargi');
-    expect(parsePrefixCommand('.UNYARGİ 123', '.')?.name).toBe('unyargi');
-    expect(parsePrefixCommand('. yargi 123', '.')).toBeNull();
-    expect(parsePrefixCommand('yargi 123', '.')).toBeNull();
+describe('prefix commands (.permaban / .unpermaban)', () => {
+  it('parses names case-insensitively', () => {
+    expect(parsePrefixCommand('.permaban 123 posted spam', '.')).toEqual({ name: 'permaban', args: ['123', 'posted', 'spam'] });
+    expect(parsePrefixCommand('.PERMABAN 123', '.')?.name).toBe('permaban');
+    expect(parsePrefixCommand('.UnPermaban 123', '.')?.name).toBe('unpermaban');
+    expect(parsePrefixCommand('. permaban 123', '.')).toBeNull();
+    expect(parsePrefixCommand('permaban 123', '.')).toBeNull();
     expect(parsePrefixCommand('.', '.')).toBeNull();
   });
 
-  it('.yargi bans by id with a reason and logs who, why and how', async () => {
+  it('.permaban bans by id with a reason and logs who, why and how', async () => {
     const h = await prefixHarness();
-    const { text } = await h.say(`.yargi ${h.victim.id} reklam ve küfür`);
-    expect(text).toContain('Yargılandı');
-    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining(`(${h.moderator.id}): reklam ve küfür`), deleteMessageSeconds: 0 });
+    const { text } = await h.say(`.permaban ${h.victim.id} spam and abuse`);
+    expect(text).toContain('User Permanently Banned');
+    expect(h.guild.bans.create).toHaveBeenCalledWith(h.victim.id, { reason: expect.stringContaining(`(${h.moderator.id}): spam and abuse`), deleteMessageSeconds: 0 });
     expect(h.logs).toHaveLength(1);
-    expect(h.logs[0]!.embed.description).toContain(`<@${h.victim.id}> \`Kurban#0\` (\`${h.victim.id}\`)`);
-    expect(h.logs[0]!.embed.description).toContain('**Sebep:** reklam ve küfür');
-    expect(h.logs[0]!.embed.footer?.text).toContain('.yargi');
-    expect(h.audit[0]).toMatchObject({ command: '.yargi', success: true });
+    expect(h.logs[0]!.embed.description).toContain(`<@${h.victim.id}> \`Victim#0\` (\`${h.victim.id}\`)`);
+    expect(h.logs[0]!.embed.description).toContain('**Reason:** spam and abuse');
+    expect(h.logs[0]!.embed.footer?.text).toContain('.permaban');
+    expect(h.audit[0]).toMatchObject({ command: '.permaban', success: true });
   });
 
-  it('.yargi works without a reason and for users outside the server', async () => {
+  it('.permaban works without a reason and for users outside the server', async () => {
     const h = await prefixHarness();
     const outsider = nextSnowflake();
-    const { text } = await h.say(`.yargı ${outsider}`);
-    expect(text).toContain('Yargılandı');
+    const { text } = await h.say(`.PERMABAN ${outsider}`);
+    expect(text).toContain('User Permanently Banned');
     expect(h.guild.bannedIds.has(outsider)).toBe(true);
-    expect(h.logs[0]!.embed.description).toContain('**Sebep:** Belirtilmedi');
-    expect(h.logs[0]!.embed.description).toContain('sunucuda değildi');
+    expect(h.logs[0]!.embed.description).toContain('**Reason:** Not specified');
+    expect(h.logs[0]!.embed.description).toContain('was not in the server');
   });
 
-  it('.unyargı lifts the ban, with or without a reason, and shows the original ban reason', async () => {
+  it('drops the old Turkish command names', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id} reklam`);
-    const { text } = await h.say(`.unyargı ${h.victim.id}`);
-    expect(text).toContain('Yargı Kaldırıldı');
+    for (const old of ['.yargi', '.yargı', '.unyargı', '.yargılar', '.şüpheli', '.sese-cek']) {
+      expect((await h.say(`${old} ${h.victim.id}`)).reply).not.toHaveBeenCalled();
+    }
+    expect(h.guild.bans.create).not.toHaveBeenCalled();
+    expect(h.audit).toHaveLength(0);
+  });
+
+  it('.unpermaban lifts the ban, with or without a reason, and shows the original ban reason', async () => {
+    const h = await prefixHarness();
+    await h.say(`.permaban ${h.victim.id} spam`);
+    const { text } = await h.say(`.unpermaban ${h.victim.id}`);
+    expect(text).toContain('Permaban Lifted');
     expect(h.guild.bannedIds.has(h.victim.id)).toBe(false);
-    expect(h.logs[1]!.embed.title).toContain('Yasak Kaldırıldı');
-    expect(h.logs[1]!.embed.description).toContain('**Yasaklanma sebebi:**');
-    expect(h.logs[1]!.embed.description).toContain('reklam');
+    expect(h.logs[1]!.embed.title).toContain('Ban Lifted');
+    expect(h.logs[1]!.embed.description).toContain('**Original ban reason:**');
+    expect(h.logs[1]!.embed.description).toContain('spam');
 
     h.guild.bannedIds.add(h.victim.id);
-    expect((await h.say(`.unyargi <@${h.victim.id}> itiraz kabul`, h.colleague)).text).toContain('Yargı Kaldırıldı');
-    expect(h.guild.bans.remove).toHaveBeenLastCalledWith(h.victim.id, expect.stringContaining('itiraz kabul'));
-    expect((await h.say(`.unyargi ${nextSnowflake()}`, h.guild.members.cache.get(h.guild.ownerId)!)).text).toContain('yasaklı değil');
+    expect((await h.say(`.unpermaban <@${h.victim.id}> appeal accepted`, h.colleague)).text).toContain('Permaban Lifted');
+    expect(h.guild.bans.remove).toHaveBeenLastCalledWith(h.victim.id, expect.stringContaining('appeal accepted'));
+    expect((await h.say(`.unpermaban ${nextSnowflake()}`, h.guild.members.cache.get(h.guild.ownerId)!)).text).toContain('is not banned');
   });
 
   it('explains the usage when the id is missing or invalid', async () => {
     const h = await prefixHarness();
-    expect((await h.say('.yargi')).text).toContain('Kullanım');
-    expect((await h.say('.yargi birisi reklam')).text).toContain('Kullanım');
+    expect((await h.say('.permaban')).text).toContain('Usage');
+    expect((await h.say('.permaban someone spam')).text).toContain('Usage');
     expect(h.guild.bans.create).not.toHaveBeenCalled();
   });
 
@@ -386,58 +407,59 @@ describe('prefix commands (.yargi / .unyargı)', () => {
     const h = await prefixHarness({ mode: 'ACTIVE' });
     const ghost = nextSnowflake();
     h.guild.unknownUserIds.add(ghost);
-    expect((await h.say(`.yargi ${ghost}`)).text).toContain('bulunamadı');
+    expect((await h.say(`.permaban ${ghost}`)).text).toContain('No Discord user was found');
     expect(h.guild.bans.create).not.toHaveBeenCalled();
     expect(h.repos.guard.events).toHaveLength(0);
   });
 
-  it('warns users who are not on the yargı list, even with Ban Members, without spamming', async () => {
+  it('warns users who are not on the permaban list, even with Ban Members, without spamming', async () => {
     const h = await prefixHarness();
-    const unlisted = h.guild.addMember({ name: 'Listesiz', roles: [h.modRole] });
-    const first = await h.say(`.YARGI ${h.victim.id} reklam`, unlisted);
-    expect(first.text).toContain('Size bu yetki tanınmadı, lütfen denemeyiniz.');
-    expect((await h.say(`.unyargı ${h.victim.id}`, unlisted)).reply).not.toHaveBeenCalled(); // warned once per 10 s
+    const unlisted = h.guild.addMember({ name: 'Unlisted', roles: [h.modRole] });
+    const first = await h.say(`.PERMABAN ${h.victim.id} spam`, unlisted);
+    expect(first.text).toContain('You have not been granted this permission.');
+    expect((await h.say(`.unpermaban ${h.victim.id}`, unlisted)).reply).not.toHaveBeenCalled(); // warned once per 10 s
     expect(h.guild.bans.create).not.toHaveBeenCalled();
-    expect(h.audit).toEqual([expect.objectContaining({ command: '.yargi', success: false })]);
+    expect(h.audit).toEqual([expect.objectContaining({ command: '.permaban', success: false })]);
   });
 
   it('still requires Ban Members from listed users', async () => {
     const h = await prefixHarness();
-    const listed = h.guild.addMember({ name: 'Listede' });
-    h.env.YARGI_ALLOWED_USER_IDS.push(listed.id);
-    expect((await h.say(`.yargi ${h.victim.id}`, listed)).text).toContain('Üyeleri Yasakla');
+    const listed = h.guild.addMember({ name: 'Listed' });
+    h.env.PERMABAN_ALLOWED_USER_IDS.push(listed.id);
+    expect((await h.say(`.permaban ${h.victim.id}`, listed)).text).toContain('Ban Members');
     expect(h.guild.bans.create).not.toHaveBeenCalled();
   });
 
   it('ignores unrelated prefixed messages silently', async () => {
     const h = await prefixHarness();
-    const regular = h.guild.addMember({ name: 'Sıradan' });
-    expect((await h.say('.selam nasılsın', regular)).reply).not.toHaveBeenCalled();
+    const regular = h.guild.addMember({ name: 'Regular' });
+    expect((await h.say('.hello how are you', regular)).reply).not.toHaveBeenCalled();
     expect((await h.say('...')).reply).not.toHaveBeenCalled();
     expect(h.audit).toHaveLength(0);
   });
 
-  it('reads the yargı list from the environment with the three default ids', () => {
+  it('reads the permaban list from the environment (empty by default, legacy name still accepted)', () => {
     const base = { DISCORD_TOKEN: 'x'.repeat(60), DISCORD_CLIENT_ID: '100000000000000001', DATABASE_URL: 'file:./test.db' };
-    expect(loadEnv(base).YARGI_ALLOWED_USER_IDS).toEqual(['736930531534700634', '887788724988026890', '399295370921902080']);
-    expect(loadEnv({ ...base, YARGI_ALLOWED_USER_IDS: ' 100000000000000002 , 100000000000000003,' }).YARGI_ALLOWED_USER_IDS).toEqual([
+    expect(loadEnv(base).PERMABAN_ALLOWED_USER_IDS).toEqual([]);
+    expect(loadEnv({ ...base, PERMABAN_ALLOWED_USER_IDS: ' 100000000000000002 , 100000000000000003,' }).PERMABAN_ALLOWED_USER_IDS).toEqual([
       '100000000000000002',
       '100000000000000003',
     ]);
-    expect(loadEnv({ ...base, YARGI_ALLOWED_USER_IDS: '' }).YARGI_ALLOWED_USER_IDS).toEqual([]);
-    expect(() => loadEnv({ ...base, YARGI_ALLOWED_USER_IDS: 'emirhan' })).toThrow();
+    expect(loadEnv({ ...base, YARGI_ALLOWED_USER_IDS: '100000000000000004' }).PERMABAN_ALLOWED_USER_IDS).toEqual(['100000000000000004']);
+    expect(loadEnv({ ...base, PERMABAN_ALLOWED_USER_IDS: '' }).PERMABAN_ALLOWED_USER_IDS).toEqual([]);
+    expect(() => loadEnv({ ...base, PERMABAN_ALLOWED_USER_IDS: 'not-an-id' })).toThrow();
     expect(loadEnv(base).ENABLE_PREFIX_COMMANDS).toBe(true);
   });
 
   it('is rate limited per moderator and still counted by Guard', async () => {
     const h = await prefixHarness({ mode: 'ALERT' });
     const [a, b] = [h.guild.addMember({ name: 'A' }), h.guild.addMember({ name: 'B' })];
-    await h.say(`.yargi ${a.id}`);
-    expect((await h.say(`.yargi ${b.id}`)).text).toContain('Çok hızlısın');
+    await h.say(`.permaban ${a.id}`);
+    expect((await h.say(`.permaban ${b.id}`)).text).toContain('You are going too fast');
     expect(h.guild.bans.create).toHaveBeenCalledTimes(1);
     const event = h.repos.guard.events.find((e) => e.executorId === h.moderator.id)!;
     expect(event.module).toBe('MEMBER_BAN');
-    expect(event.details).toContain('.yargi');
+    expect(event.details).toContain('.permaban');
   });
 
   it('requests the Message Content intent and the message event only when enabled', () => {
@@ -450,7 +472,7 @@ describe('prefix commands (.yargi / .unyargı)', () => {
   });
 });
 
-describe('kalıcı yargı listesi', () => {
+describe('permanent ban list', () => {
   /** What Discord does when someone lifts a ban: the ban disappears and guildBanRemove fires. */
   const liftBan = async (h: Awaited<ReturnType<typeof prefixHarness>>, userId: string, by: string | null = null) => {
     h.guild.bannedIds.delete(userId);
@@ -458,86 +480,87 @@ describe('kalıcı yargı listesi', () => {
     return h.yargi.enforce(asDiscord<Guild>(h.guild), userId, 'UNBAN');
   };
 
-  it('.yargi puts the user on the list and .yargılar shows it', async () => {
+  it('.permaban puts the user on the list and .permabans shows it', async () => {
     const h = await prefixHarness();
-    const { text } = await h.say(`.yargi ${h.victim.id} reklam`);
-    expect(text).toContain('Yargı listesine eklendi');
-    expect(h.repos.yargi.rows).toEqual([expect.objectContaining({ userId: h.victim.id, moderatorId: h.moderator.id, reason: 'reklam' })]);
-    const list = await h.say('.yargılar', h.colleague);
-    expect(list.text).toContain('Yargı Listesi (1)');
+    const { text } = await h.say(`.permaban ${h.victim.id} spam`);
+    expect(text).toContain('Added to the permaban list');
+    expect(h.repos.yargi.rows).toEqual([expect.objectContaining({ userId: h.victim.id, moderatorId: h.moderator.id, reason: 'spam' })]);
+    const list = await h.say('.permabans', h.colleague);
+    expect(list.text).toContain('Permaban List (1)');
     expect(list.text).toContain(h.victim.id);
-    expect(list.text).toContain('reklam');
+    expect(list.text).toContain('spam');
+    expect(h.audit.at(-1)).toMatchObject({ command: '.permabans', success: true });
   });
 
-  it('re-bans a judged user immediately when someone lifts the ban, and logs who did it', async () => {
+  it('re-bans a permabanned user immediately when someone lifts the ban, and logs who did it', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id} reklam`);
+    await h.say(`.permaban ${h.victim.id} spam`);
     const admin = h.guild.addMember({ name: 'Admin' });
     h.guild.botRole.permissions.bitfield |= PermissionFlagsBits.ViewAuditLog;
 
     expect(await liftBan(h, h.victim.id, admin.id)).toBe(true);
     expect(h.guild.bannedIds.has(h.victim.id)).toBe(true);
-    expect(h.guild.bans.create).toHaveBeenLastCalledWith(h.victim.id, { reason: expect.stringContaining('Yargı (kalıcı)') });
+    expect(h.guild.bans.create).toHaveBeenLastCalledWith(h.victim.id, { reason: expect.stringContaining('Permaban') });
     const log = h.logs.at(-1)!.embed;
-    expect(log.title).toContain('Tekrar Yasaklandı');
-    expect(log.description).toContain(`kaldıran: <@${admin.id}>`);
-    expect(log.description).toContain('1. kez');
+    expect(log.title).toContain('Banned Again');
+    expect(log.description).toContain(`lifted by: <@${admin.id}>`);
+    expect(log.description).toContain('**Re-bans:** 1');
 
     await liftBan(h, h.victim.id);
     expect(h.repos.yargi.rows[0]!.rebanCount).toBe(2);
   });
 
-  it('bans a judged user who gets back into the server', async () => {
+  it('bans a permabanned user who gets back into the server', async () => {
     const h = await prefixHarness();
     const outsider = nextSnowflake();
-    await h.say(`.yargi ${outsider}`);
-    h.guild.bannedIds.delete(outsider); // lifted while Biri was offline
+    await h.say(`.permaban ${outsider}`);
+    h.guild.bannedIds.delete(outsider); // lifted while Ocean was offline
     expect(await h.yargi.enforce(asDiscord<Guild>(h.guild), outsider, 'JOIN')).toBe(true);
     expect(h.guild.bannedIds.has(outsider)).toBe(true);
-    expect(h.logs.at(-1)!.embed.description).toContain('tekrar katıldı');
+    expect(h.logs.at(-1)!.embed.description).toContain('Rejoined the server');
   });
 
-  it('leaves users that were never judged alone', async () => {
+  it('leaves users that were never permabanned alone', async () => {
     const h = await prefixHarness();
     expect(await h.yargi.enforce(asDiscord<Guild>(h.guild), h.victim.id, 'JOIN')).toBe(false);
     expect(h.guild.bans.create).not.toHaveBeenCalled();
   });
 
-  it('.unyargı takes the user off the list so lifting the ban sticks', async () => {
+  it('.unpermaban takes the user off the list so lifting the ban sticks', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id} reklam`);
-    expect((await h.say(`.unyargı ${h.victim.id}`, h.colleague)).text).toContain('Yargı Kaldırıldı');
+    await h.say(`.permaban ${h.victim.id} spam`);
+    expect((await h.say(`.unpermaban ${h.victim.id}`, h.colleague)).text).toContain('Permaban Lifted');
     expect(h.repos.yargi.rows).toHaveLength(0);
     expect(h.guild.bannedIds.has(h.victim.id)).toBe(false);
     expect(await h.yargi.enforce(asDiscord<Guild>(h.guild), h.victim.id, 'JOIN')).toBe(false);
   });
 
-  it('.unyargı clears a judged user whose ban is already gone', async () => {
+  it('.unpermaban clears a permabanned user whose ban is already gone', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id}`);
+    await h.say(`.permaban ${h.victim.id}`);
     h.guild.bannedIds.delete(h.victim.id);
-    const { text } = await h.say(`.unyargı ${h.victim.id}`, h.colleague);
-    expect(text).toContain('yargı listesinden çıkarıldı');
+    const { text } = await h.say(`.unpermaban ${h.victim.id}`, h.colleague);
+    expect(text).toContain('was removed from the permaban list');
     expect(h.repos.yargi.rows).toHaveLength(0);
   });
 
   it('keeps the user on the list when the ban cannot be lifted', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id}`);
-    h.guild.bans.remove.mockRejectedValueOnce(new Error('Discord kapalı'));
-    expect((await h.say(`.unyargı ${h.victim.id}`, h.colleague)).text).toContain('başarısız');
+    await h.say(`.permaban ${h.victim.id}`);
+    h.guild.bans.remove.mockRejectedValueOnce(new Error('Discord unavailable'));
+    expect((await h.say(`.unpermaban ${h.victim.id}`, h.colleague)).text).toContain('Action failed');
     expect(h.repos.yargi.rows).toHaveLength(1);
   });
 
-  it('reports when Biri lacks Ban Members instead of failing silently', async () => {
+  it('reports when Ocean lacks Ban Members instead of failing silently', async () => {
     const h = await prefixHarness();
-    await h.say(`.yargi ${h.victim.id}`);
+    await h.say(`.permaban ${h.victim.id}`);
     h.guild.botRole.permissions.bitfield &= ~PermissionFlagsBits.BanMembers;
     expect(await liftBan(h, h.victim.id)).toBe(false);
-    expect(h.logs.at(-1)!.embed.title).toContain('Yasaklanamadı');
+    expect(h.logs.at(-1)!.embed.title).toContain('Could Not Be Banned');
   });
 
-  it('/unban refuses judged users and points to .unyargı', async () => {
+  it('/unban refuses permabanned users and points to .unpermaban', async () => {
     const h = await modHarness();
     const yargi = new YargiService(h.repos.yargi, createSilentLogger());
     await yargi.record({ guildId: h.guild.id, userId: h.victim.id, userTag: null, moderatorId: h.moderator.id, reason: null });
@@ -553,10 +576,10 @@ describe('kalıcı yargı listesi', () => {
       reply,
       deferReply: vi.fn(),
       editReply: vi.fn(),
-      options: { getString: (name: string) => (name === 'kullanici' ? h.victim.id : null) },
+      options: { getString: (name: string) => (name === 'user' ? h.victim.id : null) },
     };
     await unbanCommand.execute(asDiscord<ChatInputCommandInteraction<'cached'>>(interaction), asDiscord<App>({ moderation: h.moderation, yargi }));
-    expect(JSON.stringify(reply.mock.calls)).toContain('.unyargı');
+    expect(JSON.stringify(reply.mock.calls)).toContain('.unpermaban');
     expect(h.guild.bans.remove).not.toHaveBeenCalled();
   });
 });

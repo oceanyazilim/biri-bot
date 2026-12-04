@@ -27,7 +27,7 @@ export const SEMANTIC_PALETTE = {
  * through `theme.ts` so the monochrome default can be switched to the semantic
  * palette without touching any module.
  */
-export const COLORS = {
+export const COLORS: Record<'primary' | 'success' | 'warning' | 'critical' | 'info' | 'muted', number> = {
   primary: BRAND.accent,
   success: BRAND.accent,
   warning: BRAND.accent,

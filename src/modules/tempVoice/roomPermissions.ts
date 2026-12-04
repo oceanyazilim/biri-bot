@@ -8,7 +8,7 @@ export const OWNER_ALLOW =
   PermissionFlagsBits.Stream |
   PermissionFlagsBits.UseVAD;
 
-/** Permissions a room owner must never be granted by Biri. */
+/** Permissions a room owner must never be granted by Ocean. */
 export const FORBIDDEN_OWNER_PERMISSIONS =
   PermissionFlagsBits.Administrator |
   PermissionFlagsBits.ManageChannels |

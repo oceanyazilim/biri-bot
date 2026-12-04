@@ -154,7 +154,7 @@ export class GuardService {
       return;
     }
     if (meta.ignoreWhenMissing && result.status === 'NOT_FOUND') return;
-    // Biri may have registered the action while we were waiting.
+    // Ocean may have registered the action while we were waiting.
     if (meta.selfType && this.selfActions.isSelfAction(guild.id, meta.selfType, targetId)) return;
 
     await this.processor.processUnattributed(guild, {
@@ -168,7 +168,7 @@ export class GuardService {
     });
   }
 
-  /** /guard-kur: creates the protected log structure and enables Guard (mode unchanged). */
+  /** /guard setup: creates the protected log structure and enables Guard (mode unchanged). */
   async setup(guild: Guild, actorId: string): Promise<{ logs: EnsureResult; warnings: string[] }> {
     const logs = await this.logChannels.ensureStructure(guild, LOG_CHANNEL_KINDS);
     await this.config.ensureModules(guild.id);
@@ -185,16 +185,16 @@ export class GuardService {
   /** Permission and hierarchy problems that would stop Guard from working. */
   diagnose(guild: Guild): string[] {
     const me = guild.members.me;
-    if (!me) return ['Bot üyesi sunucuda bulunamadı.'];
+    if (!me) return ['The bot member could not be found in the server.'];
     const warnings: string[] = [];
     if (!me.permissions.has(PermissionFlagsBits.ViewAuditLog)) {
-      warnings.push('**Denetim Kaydını Görüntüle** yetkisi yok: sorumlu kişiler belirlenemez ve hiçbir otomatik yaptırım uygulanmaz.');
+      warnings.push('Missing **View Audit Log** permission: responsible users cannot be identified and no automatic action will be taken.');
     }
     if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      warnings.push('**Rolleri Yönet** yetkisi yok: Aktif modda rol alma ve rol iadesi yapılamaz.');
+      warnings.push('Missing **Manage Roles** permission: roles cannot be removed or restored in Active mode.');
     }
     if (!me.permissions.has(PermissionFlagsBits.ManageChannels)) {
-      warnings.push('**Kanalları Yönet** yetkisi yok: log kanalları oluşturulamaz ve kurtarılamaz.');
+      warnings.push('Missing **Manage Channels** permission: log channels cannot be created or recovered.');
     }
     const botTop = me.roles.highest.position;
     const above = guild.roles.cache.filter(
@@ -202,7 +202,7 @@ export class GuardService {
     );
     if (above.size > 0) {
       warnings.push(
-        `Botun rolünün üzerinde veya aynı seviyesinde **${above.size}** yetkili rol var. Bu rollere yaptırım uygulanamaz; Biri rolünü rol listesinde olabildiğince yukarı taşıyın.`,
+        `**${above.size}** privileged role(s) are at or above the bot's role and cannot be acted on. Move the Ocean role as high as possible in the role list.`,
       );
     }
     return warnings;
@@ -216,9 +216,9 @@ export class GuardService {
         const settings = await this.config.get(guild.id);
         const before = new Date(Date.now() - settings.logRetentionDays * 24 * 60 * 60 * 1000);
         const purged = await this.repo.purgeBefore(guild.id, before);
-        if (purged > 0) this.logger.info({ guildId: guild.id, purged }, 'Eski güvenlik kayıtları temizlendi');
+        if (purged > 0) this.logger.info({ guildId: guild.id, purged }, 'Purged old security records');
       } catch (error) {
-        this.logger.warn({ err: error, guildId: guild.id }, 'Kayıt saklama temizliği başarısız');
+        this.logger.warn({ err: error, guildId: guild.id }, 'Retention cleanup failed');
       }
     }
   }

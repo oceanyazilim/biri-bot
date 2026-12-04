@@ -55,8 +55,7 @@ const command: SlashCommand = {
     if (permabanned) {
       return replyError(
         interaction,
-        `<@${id}> is permanently banned. The ban cannot be lifted with \`/unban\`; Ocean would ban them again.
-` +
+        `<@${id}> is permanently banned. The ban cannot be lifted with \`/unban\`; Ocean would ban them again.\n` +
           'Only authorized operators can lift it with the **`.unpermaban`** command.',
       );
     }

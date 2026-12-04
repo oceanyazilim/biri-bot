@@ -6,10 +6,11 @@ export type SelfActionType =
   | 'CHANNEL_UPDATE'
   | 'OVERWRITE_UPDATE'
   | 'MEMBER_ROLE_UPDATE'
-  | 'MEMBER_MOVE';
+  | 'MEMBER_MOVE'
+  | 'ROLE_CREATE';
 
 /**
- * Remembers administrative operations Biri itself is about to perform so the
+ * Remembers administrative operations Ocean itself is about to perform so the
  * Guard engine never mistakes them for attacks. Audit entries executed by the
  * bot are already ignored by executor id; this registry additionally covers
  * gateway events that arrive without a matched audit entry (fallback path).

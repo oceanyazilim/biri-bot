@@ -130,7 +130,7 @@ export class AuditLogCorrelator {
       try {
         fetched = await this.fetchCoalesced(source, action);
       } catch (error) {
-        this.logger.warn({ err: error, guildId: source.id, action }, 'Denetim kaydı alınamadı');
+        this.logger.warn({ err: error, guildId: source.id, action }, 'Failed to fetch audit log');
         return { status: 'NOT_FOUND', reason: 'FETCH_FAILED' };
       }
       const match = this.selectMatch(fetched, targetId, observedAt);

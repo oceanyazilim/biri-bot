@@ -82,7 +82,7 @@ export const roomPanelHandler: ComponentHandler = {
         await interaction.showModal(buildSettingsModal(channelId, context.channel.name, context.channel.userLimit));
         return;
       case 'closeNo':
-        if (interaction.isButton()) await interaction.update({ embeds: [brandEmbed(COLORS.muted).setDescription('Oda kapatma iptal edildi.')], components: [] });
+        if (interaction.isButton()) await interaction.update({ embeds: [brandEmbed(COLORS.muted).setDescription('Closing the channel was cancelled.')], components: [] });
         return;
       case 'closeYes': {
         if (!interaction.isButton()) return;
@@ -98,13 +98,13 @@ export const roomPanelHandler: ComponentHandler = {
         const operation = rest[0];
         if (!operation || !isUserOperation(operation)) return;
         const target = await selectedMember(interaction);
-        if (!target) return replyError(interaction, 'Seçilen kullanıcı sunucuda bulunamadı.');
+        if (!target) return replyError(interaction, 'The selected member was not found in the server.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         return replyResult(interaction, await runUserOperation(rooms, operation, context, target));
       }
       case 'transferSelect': {
         const target = await selectedMember(interaction);
-        if (!target) return replyError(interaction, 'Seçilen kullanıcı sunucuda bulunamadı.');
+        if (!target) return replyError(interaction, 'The selected member was not found in the server.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         return replyResult(interaction, await rooms.transfer(context, target));
       }
@@ -127,10 +127,10 @@ export const roomPanelHandler: ComponentHandler = {
           ok &&= result.ok;
           messages.push(result.message);
         }
-        return replyResult(interaction, { ok, message: messages.join('\n') || 'Herhangi bir değişiklik yapılmadı.' });
+        return replyResult(interaction, { ok, message: messages.join('\n') || 'No changes were made.' });
       }
       default:
-        return replyError(interaction, 'Bilinmeyen işlem.');
+        return replyError(interaction, 'Unknown action.');
     }
   },
 };

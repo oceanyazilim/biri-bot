@@ -10,22 +10,22 @@ import type { Logger } from '../utils/logger';
  * fallback is shown.
  */
 export const PANEL_ICONS = {
-  lock: { name: 'biri_lock', fallback: '🔒' },
-  unlock: { name: 'biri_unlock', fallback: '🔓' },
-  hide: { name: 'biri_hide', fallback: '🙈' },
-  show: { name: 'biri_show', fallback: '👁️' },
-  info: { name: 'biri_info', fallback: 'ℹ️' },
-  kick: { name: 'biri_kick', fallback: '👢' },
-  block: { name: 'biri_block', fallback: '⛔' },
-  unblock: { name: 'biri_unblock', fallback: '✅' },
-  allow: { name: 'biri_allow', fallback: '🎟️' },
-  disallow: { name: 'biri_disallow', fallback: '🚫' },
-  pull: { name: 'biri_pull', fallback: '🎯' },
-  edit: { name: 'biri_edit', fallback: '✏️' },
-  crown: { name: 'biri_crown', fallback: '👑' },
-  trash: { name: 'biri_trash', fallback: '🗑️' },
-  users: { name: 'biri_users', fallback: '👥' },
-  infinity: { name: 'biri_infinity', fallback: '♾️' },
+  lock: { name: 'ocean_lock', fallback: '🔒' },
+  unlock: { name: 'ocean_unlock', fallback: '🔓' },
+  hide: { name: 'ocean_hide', fallback: '🙈' },
+  show: { name: 'ocean_show', fallback: '👁️' },
+  info: { name: 'ocean_info', fallback: 'ℹ️' },
+  kick: { name: 'ocean_kick', fallback: '👢' },
+  block: { name: 'ocean_block', fallback: '⛔' },
+  unblock: { name: 'ocean_unblock', fallback: '✅' },
+  allow: { name: 'ocean_allow', fallback: '🎟️' },
+  disallow: { name: 'ocean_disallow', fallback: '🚫' },
+  pull: { name: 'ocean_pull', fallback: '🎯' },
+  edit: { name: 'ocean_edit', fallback: '✏️' },
+  crown: { name: 'ocean_crown', fallback: '👑' },
+  trash: { name: 'ocean_trash', fallback: '🗑️' },
+  users: { name: 'ocean_users', fallback: '👥' },
+  infinity: { name: 'ocean_infinity', fallback: '♾️' },
 } as const;
 
 export type PanelIcon = keyof typeof PANEL_ICONS;
@@ -58,9 +58,9 @@ export async function syncPanelIcons(client: Client<true>, logger: Logger): Prom
       const emoji = await client.application.emojis.create({ attachment, name });
       uploaded.set(name, emoji.id);
     }
-    logger.info({ icons: Object.keys(PANEL_ICONS).length }, 'Panel ikonları hazır');
+    logger.info({ icons: Object.keys(PANEL_ICONS).length }, 'Panel icons ready');
   } catch (error) {
-    logger.warn({ err: error }, 'Panel ikonları yüklenemedi; standart emojiler kullanılacak');
+    logger.warn({ err: error }, 'Could not upload panel icons; falling back to standard emoji');
   }
 }
 

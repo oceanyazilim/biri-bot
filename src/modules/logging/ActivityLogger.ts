@@ -33,7 +33,7 @@ export class ActivityLogger {
     try {
       return await this.logs.isConfigured(guildId);
     } catch (error) {
-      this.logger.warn({ err: error, guildId }, 'Log yapılandırması okunamadı');
+      this.logger.warn({ err: error, guildId }, 'Failed to read log configuration');
       return false;
     }
   }
@@ -50,14 +50,14 @@ export class ActivityLogger {
     if (from === to) return;
     if (!(await this.ready(newState.guild.id))) return;
 
-    const base = `**Üye:** ${who(member.id, member.user.tag)}`;
+    const base = `**Member:** ${who(member.id, member.user.tag)}`;
     let embed;
     if (!from && to) {
-      embed = brandEmbed(COLORS.success).setTitle('📥 Ses Kanalına Katıldı').setDescription(`${base}\n**Kanal:** <#${to}>`);
+      embed = brandEmbed(COLORS.success).setTitle('Joined Voice Channel').setDescription(`${base}\n**Channel:** <#${to}>`);
     } else if (from && !to) {
-      embed = brandEmbed(COLORS.muted).setTitle('📤 Ses Kanalından Ayrıldı').setDescription(`${base}\n**Kanal:** <#${from}>`);
+      embed = brandEmbed(COLORS.muted).setTitle('Left Voice Channel').setDescription(`${base}\n**Channel:** <#${from}>`);
     } else {
-      embed = brandEmbed(COLORS.info).setTitle('🔀 Ses Kanalı Değiştirdi').setDescription(`${base}\n**Kanal:** <#${from}> → <#${to}>`);
+      embed = brandEmbed(COLORS.info).setTitle('Switched Voice Channel').setDescription(`${base}\n**Channel:** <#${from}> → <#${to}>`);
     }
     this.sink.enqueue(newState.guild.id, 'VOICE', embed);
   }
@@ -67,13 +67,13 @@ export class ActivityLogger {
     const created = member.user.createdAt;
     const isNew = Date.now() - created.getTime() < NEW_ACCOUNT_MS;
     const embed = brandEmbed(member.user.bot ? COLORS.warning : COLORS.success)
-      .setTitle(member.user.bot ? '🤖 Bot Sunucuya Katıldı' : '📥 Üye Katıldı')
+      .setTitle(member.user.bot ? 'Bot Joined' : 'Member Joined')
       .setThumbnail(member.user.displayAvatarURL())
       .setDescription(
-        `**Üye:** ${who(member.id, member.user.tag)}\n` +
-          `**Hesap oluşturma:** ${discordTimestamp(created, 'f')} (${discordTimestamp(created, 'R')})\n` +
-          `**Üye sayısı:** ${member.guild.memberCount}` +
-          (isNew && !member.user.bot ? '\n⚠️ **Yeni hesap** (7 günden yeni)' : ''),
+        `**Member:** ${who(member.id, member.user.tag)}\n` +
+          `**Account created:** ${discordTimestamp(created, 'f')} (${discordTimestamp(created, 'R')})\n` +
+          `**Member count:** ${member.guild.memberCount}` +
+          (isNew && !member.user.bot ? '\n**New account** (less than 7 days old)' : ''),
       );
     this.sink.enqueue(member.guild.id, 'MEMBER', embed);
   }
@@ -84,14 +84,14 @@ export class ActivityLogger {
       ? [...member.roles.cache.values()].filter((role) => role.id !== member.guild.id).map((role) => `<@&${role.id}>`)
       : [];
     const embed = brandEmbed(COLORS.muted)
-      .setTitle('📤 Üye Ayrıldı')
+      .setTitle('Member Left')
       .setDescription(
-        `**Üye:** ${who(member.id, member.user?.tag)}\n` +
-          (member.joinedAt ? `**Katılma:** ${discordTimestamp(member.joinedAt, 'f')} (${discordTimestamp(member.joinedAt, 'R')})\n` : '') +
-          `**Üye sayısı:** ${member.guild.memberCount}`,
+        `**Member:** ${who(member.id, member.user?.tag)}\n` +
+          (member.joinedAt ? `**Joined:** ${discordTimestamp(member.joinedAt, 'f')} (${discordTimestamp(member.joinedAt, 'R')})\n` : '') +
+          `**Member count:** ${member.guild.memberCount}`,
       );
-    if (roles.length > 0) embed.addFields({ name: `Rolleri (${roles.length})`, value: clip(roles.join(' ')) });
-    embed.setFooter({ text: 'Biri • Atılma/yasaklama ise üye-log’da ayrıca görünür' });
+    if (roles.length > 0) embed.addFields({ name: `Roles (${roles.length})`, value: clip(roles.join(' ')) });
+    embed.setFooter({ text: 'Ocean • Kicks and bans are logged separately' });
     this.sink.enqueue(member.guild.id, 'MEMBER', embed);
   }
 
@@ -99,20 +99,20 @@ export class ActivityLogger {
     if (!message.guildId || message.author?.bot || message.webhookId) return;
     if (!(await this.ready(message.guildId))) return;
     const embed = brandEmbed(COLORS.critical)
-      .setTitle('🗑️ Mesaj Silindi')
+      .setTitle('Message Deleted')
       .setDescription(
-        `**Yazan:** ${message.author ? who(message.author.id, message.author.tag) : '*Bilinmiyor (önbellekte yok)*'}\n` +
-          `**Kanal:** <#${message.channelId}>\n` +
-          `**Gönderilme:** ${discordTimestamp(message.createdAt, 'f')}`,
+        `**Author:** ${message.author ? who(message.author.id, message.author.tag) : '*Unknown (not cached)*'}\n` +
+          `**Channel:** <#${message.channelId}>\n` +
+          `**Sent:** ${discordTimestamp(message.createdAt, 'f')}`,
       );
     if (message.partial || message.content === null) {
-      embed.addFields({ name: 'İçerik', value: '*Mesaj bot başlamadan önce gönderildiği için içerik bilinmiyor.*' });
+      embed.addFields({ name: 'Content', value: '*Content unknown: the message was sent before the bot started.*' });
     } else if (message.content) {
-      embed.addFields({ name: 'İçerik', value: clip(message.content) });
+      embed.addFields({ name: 'Content', value: clip(message.content) });
     }
     const attachments = message.attachments?.map((file) => file.name) ?? [];
-    if (attachments.length > 0) embed.addFields({ name: `Ekler (${attachments.length})`, value: clip(attachments.join(', ')) });
-    embed.setFooter({ text: `Biri • Mesaj ${message.id}` });
+    if (attachments.length > 0) embed.addFields({ name: `Attachments (${attachments.length})`, value: clip(attachments.join(', ')) });
+    embed.setFooter({ text: `Ocean • Message ${message.id}` });
     this.sink.enqueue(message.guildId, 'MESSAGE', embed);
   }
 
@@ -122,17 +122,17 @@ export class ActivityLogger {
     if (oldMessage.content === newMessage.content) return;
     if (!(await this.ready(newMessage.guildId))) return;
     const embed = brandEmbed(COLORS.warning)
-      .setTitle('✏️ Mesaj Düzenlendi')
+      .setTitle('Message Edited')
       .setDescription(
-        `**Yazan:** ${newMessage.author ? who(newMessage.author.id, newMessage.author.tag) : '*Bilinmiyor*'}\n` +
-          `**Kanal:** <#${newMessage.channelId}>\n` +
-          `[Mesaja git](${newMessage.url})`,
+        `**Author:** ${newMessage.author ? who(newMessage.author.id, newMessage.author.tag) : '*Unknown*'}\n` +
+          `**Channel:** <#${newMessage.channelId}>\n` +
+          `[Jump to message](${newMessage.url})`,
       )
       .addFields(
-        { name: 'Önce', value: oldMessage.partial || oldMessage.content === null ? '*Önbellekte yok*' : clip(oldMessage.content || '*Boş*') },
-        { name: 'Sonra', value: clip(newMessage.content || '*Boş*') },
+        { name: 'Before', value: oldMessage.partial || oldMessage.content === null ? '*Not cached*' : clip(oldMessage.content || '*Empty*') },
+        { name: 'After', value: clip(newMessage.content || '*Empty*') },
       )
-      .setFooter({ text: `Biri • Mesaj ${newMessage.id}` });
+      .setFooter({ text: `Ocean • Message ${newMessage.id}` });
     this.sink.enqueue(newMessage.guildId, 'MESSAGE', embed);
   }
 
@@ -147,11 +147,11 @@ export class ActivityLogger {
       if (message.author) authors.set(message.author.id, (authors.get(message.author.id) ?? 0) + 1);
     }
     const embed = brandEmbed(COLORS.critical)
-      .setTitle('🧹 Toplu Mesaj Silindi')
-      .setDescription(`**Kanal:** <#${channel.id}>\n**Silinen mesaj:** ${messages.size}`);
+      .setTitle('Bulk Message Deletion')
+      .setDescription(`**Channel:** <#${channel.id}>\n**Messages deleted:** ${messages.size}`);
     if (authors.size > 0) {
       const top = [...authors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, count]) => `<@${id}> — ${count}`);
-      embed.addFields({ name: 'Mesaj Sahipleri', value: clip(top.join('\n')) });
+      embed.addFields({ name: 'Message Authors', value: clip(top.join('\n')) });
     }
     this.sink.enqueue(guild.id, 'MESSAGE', embed);
   }

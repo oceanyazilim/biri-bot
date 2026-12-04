@@ -12,13 +12,13 @@ export interface RestorePreviewItem {
 }
 
 export const RESTORE_STATUS_TEXT: Record<RestoreStatus, string> = {
-  RESTORABLE: '✅ İade edilebilir',
-  PRIVILEGED: '⚠️ Yetkili rol — ayrıca onay gerekir',
-  MISSING: '❌ Rol artık mevcut değil',
-  NOT_MANAGEABLE: '❌ Bot bu rolü veremez (hiyerarşi/entegrasyon)',
-  ALREADY_HAS: '➖ Kullanıcıda zaten var',
-  NOT_REMOVED: '➖ Olay sırasında alınmamıştı',
-  RESTORED: '↩️ Daha önce iade edildi',
+  RESTORABLE: 'Restorable',
+  PRIVILEGED: 'Privileged role (requires separate confirmation)',
+  MISSING: 'Role no longer exists',
+  NOT_MANAGEABLE: 'Bot cannot assign this role (hierarchy or integration)',
+  ALREADY_HAS: 'User already has it',
+  NOT_REMOVED: 'Not removed during the incident',
+  RESTORED: 'Already restored',
 };
 
 /** Classifies each snapshot role for the restore confirmation screen. */
