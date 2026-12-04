@@ -11,6 +11,7 @@ import { buildEventList } from '../src/events';
 import { handlePrefixMessage } from '../src/modules/moderation/prefixCommands';
 import { parsePrefixCommand } from '../src/modules/moderation/prefixParser';
 import { YargiService } from '../src/modules/moderation/YargiService';
+import { defaultSettings } from '../src/modules/settings/schema';
 import { CooldownService } from '../src/services/CooldownService';
 import { createSilentLogger } from '../src/utils/logger';
 import type { Guild } from 'discord.js';
@@ -172,7 +173,7 @@ describe('slash commands', () => {
   async function slashHarness() {
     const h = await modHarness();
     const yargi = new YargiService(h.repos.yargi, createSilentLogger());
-    const app = asDiscord<App>({ moderation: h.moderation, yargi });
+    const app = asDiscord<App>({ moderation: h.moderation, yargi, settings: { get: async () => defaultSettings() } });
     const invoke = async (command: typeof banCommand, options: Record<string, unknown>) => {
       const interaction = {
         id: nextSnowflake(),

@@ -379,7 +379,7 @@ export function createMemoryRepositories(): Repositories & ReturnType<typeof cre
   suspects: MemorySuspectRepository;
 } {
   const guilds: GuildRepository = { ensure: async () => undefined, markLeft: async () => undefined };
-  const commandAudit: CommandAuditRepository = { record: async () => undefined };
+  const commandAudit: CommandAuditRepository = { record: async () => undefined, purgeBefore: async () => 0 };
   return {
     ...createMemoryOceanRepositories(),
     guilds,

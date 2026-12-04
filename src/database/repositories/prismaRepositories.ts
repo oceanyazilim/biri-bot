@@ -341,6 +341,11 @@ class PrismaCommandAuditRepository implements CommandAuditRepository {
   async record(entry: Parameters<CommandAuditRepository['record']>[0]): Promise<void> {
     await this.prisma.commandAuditLog.create({ data: entry });
   }
+
+  async purgeBefore(guildId: string, before: Date): Promise<number> {
+    const { count } = await this.prisma.commandAuditLog.deleteMany({ where: { guildId, createdAt: { lt: before } } });
+    return count;
+  }
 }
 
 class PrismaYargiRepository implements YargiRepository {

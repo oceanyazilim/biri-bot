@@ -148,7 +148,7 @@ export const settingsSchema = z
     moderation: z
       .object({
         dmOnAction: z.boolean().default(true),
-        confirmBans: z.boolean().default(true),
+        confirmBans: z.boolean().default(false),
       })
       .default({}),
     automod: z

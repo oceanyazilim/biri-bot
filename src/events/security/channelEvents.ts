@@ -7,6 +7,7 @@ export const channelDelete = defineEvent({
     if (channel.isDMBased()) return;
     // Order matters: room/log bookkeeping is local and fast; Guard may wait for audit correlation.
     await app.tempVoice.handleChannelDeleted(channel.guild, channel.id);
+    await app.tickets.handleChannelDeleted(channel.guild, channel.id);
     await app.logChannels.handleChannelDeleted(channel.guild, channel.id, channel.name);
     await app.guard.onChannelDelete(channel);
   },

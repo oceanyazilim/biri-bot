@@ -52,7 +52,7 @@ export class HealthService {
         })
         .catch(() => res.writeHead(500).end());
     });
-    this.server.listen(port, () => this.logger.info({ port }, 'Sağlık uç noktası dinleniyor (/health)'));
+    this.server.listen(port, () => this.logger.info({ port }, 'Health endpoint listening (/health)'));
   }
 
   async close(): Promise<void> {

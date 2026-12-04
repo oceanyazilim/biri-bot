@@ -17,6 +17,6 @@ export async function deployCommands(options: DeployOptions, logger: Logger): Pr
     ? Routes.applicationGuildCommands(options.clientId, options.guildId)
     : Routes.applicationCommands(options.clientId);
   await rest.put(route, { body });
-  logger.info({ count: body.length, scope: options.guildId ? `guild:${options.guildId}` : 'global' }, 'Slash komutları kaydedildi');
+  logger.info({ count: body.length, scope: options.guildId ? `guild:${options.guildId}` : 'global' }, 'Slash commands registered');
   return body.length;
 }

@@ -1,5 +1,8 @@
 import { PermissionFlagsBits } from 'discord.js';
 import type { SlashCommand } from '../../types/command';
+import { requestConfirmation } from '../../components/confirm';
+import { brandEmbed, errorEmbed, successEmbed } from '../../modules/logging/embeds';
+import { clip } from '../../utils/format';
 import { moderationCommandBuilder, runModeration } from './shared';
 import { forgetBans } from './unban';
 
@@ -26,17 +29,27 @@ const command: SlashCommand = {
     ),
   async execute(interaction, app) {
     forgetBans(interaction.guildId);
-    await runModeration(
+    const request = {
+      action: 'BAN' as const,
+      command: '/ban',
+      targetId: interaction.options.getUser('user', true).id,
+      reason: interaction.options.getString('reason'),
+      deleteMessageSeconds: interaction.options.getInteger('delete-messages') ?? 0,
+    };
+    if (!(await app.settings.get(interaction.guildId)).moderation.confirmBans) {
+      await runModeration(interaction, app, request, 'User Banned');
+      return;
+    }
+    await requestConfirmation(
       interaction,
-      app,
-      {
-        action: 'BAN',
-        command: '/ban',
-        targetId: interaction.options.getUser('user', true).id,
-        reason: interaction.options.getString('reason'),
-        deleteMessageSeconds: interaction.options.getInteger('delete-messages') ?? 0,
+      brandEmbed().setTitle('Confirm Ban').setDescription(`Ban <@${request.targetId}>?${request.reason ? `
+**Reason:** ${clip(request.reason, 400)}` : ''}`),
+      'Ban',
+      async (click) => {
+        await click.update({ embeds: [brandEmbed().setDescription('Applying the ban…')], components: [] });
+        const result = await app.moderation.execute({ ...request, reason: request.reason ? clip(request.reason, 400) : null, guild: click.guild, moderator: click.member, invocationId: click.id });
+        await click.editReply({ embeds: [result.ok ? successEmbed(result.message, 'User Banned') : errorEmbed(result.message)], components: [] });
       },
-      'User Banned',
     );
   },
 };

@@ -21,14 +21,14 @@ export async function respond(
   }
 }
 
-export function replyError(interaction: RepliableInteraction, message: string): Promise<void> {
-  return respond(interaction, errorEmbed(message));
+export function replyError(interaction: RepliableInteraction, message: string, title?: string): Promise<void> {
+  return respond(interaction, errorEmbed(message, title));
 }
 
 export function replySuccess(interaction: RepliableInteraction, message: string, title?: string): Promise<void> {
   return respond(interaction, successEmbed(message, title));
 }
 
-export function replyResult(interaction: RepliableInteraction, result: { ok: boolean; message: string }): Promise<void> {
-  return result.ok ? replySuccess(interaction, result.message) : replyError(interaction, result.message);
+export function replyResult(interaction: RepliableInteraction, result: { ok: boolean; message: string; title?: string }): Promise<void> {
+  return result.ok ? replySuccess(interaction, result.message, result.title) : replyError(interaction, result.message, result.title);
 }

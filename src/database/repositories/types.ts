@@ -195,6 +195,7 @@ export interface GuildRepository {
 
 export interface CommandAuditRepository {
   record(entry: { guildId: string; userId: string; command: string; options: string; success: boolean; error: string | null }): Promise<void>;
+  purgeBefore(guildId: string, before: Date): Promise<number>;
 }
 
 export interface YargiRepository {

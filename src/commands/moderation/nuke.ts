@@ -20,28 +20,29 @@ import { ModerationRefused, moderationCommandBuilder } from './shared';
 
 const CONFIRM_TIMEOUT_MS = 30_000;
 
-/** Channels Biri manages itself must not be wiped: their ids are stored in the database. */
+/** Channels Ocean manages itself must not be wiped: their ids are stored in the database. */
 export async function protectedChannelReason(app: App, guildId: string, channelId: string): Promise<string | null> {
-  if (await app.logChannels.kindOf(guildId, channelId)) return 'Bu kanal bir Biri log kanalı; sıfırlanamaz.';
+  if (await app.logChannels.kindOf(guildId, channelId)) return 'This is an Ocean log channel and cannot be reset.';
   const config = await app.tempVoice.getConfig(guildId);
-  if (config?.panelChannelId === channelId) return 'Bu kanal oda paneli kanalı; sıfırlanamaz.';
+  if (config?.panelChannelId === channelId) return 'This is the voice control panel channel and cannot be reset.';
   return null;
 }
 
 const command: SlashCommand = {
   category: 'moderation',
-  data: moderationCommandBuilder('nuke', 'Kanalı sıfırlar: kopyasını oluşturur ve eski kanalı tüm mesajlarıyla siler', PermissionFlagsBits.ManageChannels)
+  audience: 'moderator',
+  data: moderationCommandBuilder('nuke', 'Reset a channel: clone it and delete the original with all messages', PermissionFlagsBits.ManageChannels)
     .addChannelOption((option) =>
       option
-        .setName('kanal')
-        .setDescription('Sıfırlanacak kanal (boş bırakılırsa bu kanal)')
+        .setName('channel')
+        .setDescription('Channel to reset (defaults to this one)')
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
     )
-    .addStringOption((option) => option.setName('sebep').setDescription('Sıfırlama sebebi').setMaxLength(400)),
+    .addStringOption((option) => option.setName('reason').setDescription('Reason for the reset').setMaxLength(400)),
   async execute(interaction, app) {
-    const picked = interaction.options.getChannel('kanal') ?? interaction.channel;
+    const picked = interaction.options.getChannel('channel') ?? interaction.channel;
     if (!picked || (picked.type !== ChannelType.GuildText && picked.type !== ChannelType.GuildAnnouncement)) {
-      return replyError(interaction, 'Yalnızca yazı ve duyuru kanalları sıfırlanabilir.');
+      return replyError(interaction, 'Only text and announcement channels can be reset.');
     }
     const channel = picked as NukeableChannel;
     const blocked = await protectedChannelReason(app, interaction.guildId, channel.id);
@@ -52,12 +53,12 @@ const command: SlashCommand = {
       guild: interaction.guild,
       moderator: interaction.member,
       channel,
-      reason: interaction.options.getString('sebep') ? clip(interaction.options.getString('sebep', true), 400) : null,
+      reason: interaction.options.getString('reason') ? clip(interaction.options.getString('reason', true), 400) : null,
       invocationId: interaction.id,
     });
     // The reply may live in the deleted channel; the interaction webhook usually still works, but never fail on it.
     await interaction
-      .editReply({ embeds: [result.ok ? successEmbed(result.message, '💥 Kanal Sıfırlandı') : errorEmbed(result.message)], components: [], allowedMentions: { parse: [] } })
+      .editReply({ embeds: [result.ok ? successEmbed(result.message, 'Channel Reset') : errorEmbed(result.message)], components: [], allowedMentions: { parse: [] } })
       .catch(() => undefined);
     if (!result.ok) throw new ModerationRefused(result.message);
   },
@@ -69,15 +70,15 @@ async function confirm(interaction: ChatInputCommandInteraction<'cached'>, chann
   const reply = await interaction.reply({
     embeds: [
       brandEmbed(COLORS.warning)
-        .setTitle('💥 Kanal sıfırlansın mı?')
+        .setTitle('Reset this channel?')
         .setDescription(
-          `${channel.toString()} kanalının **tüm mesajları kalıcı olarak silinecek**. Kanal aynı ad, konu, izinler ve konumla yeniden oluşturulur.\n\n${CONFIRM_TIMEOUT_MS / 1000} saniye içinde onaylayın.`,
+          `**All messages in ${channel.toString()} will be permanently deleted.** The channel is recreated with the same name, topic, permissions and position.\n\nConfirm within ${CONFIRM_TIMEOUT_MS / 1000} seconds.`,
         ),
     ],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(confirmId).setStyle(ButtonStyle.Danger).setLabel('Evet, sıfırla').setEmoji('💥'),
-        new ButtonBuilder().setCustomId(cancelId).setStyle(ButtonStyle.Secondary).setLabel('Vazgeç'),
+        new ButtonBuilder().setCustomId(confirmId).setStyle(ButtonStyle.Danger).setLabel('Reset Channel'),
+        new ButtonBuilder().setCustomId(cancelId).setStyle(ButtonStyle.Secondary).setLabel('Cancel'),
       ),
     ],
     flags: MessageFlags.Ephemeral,
@@ -91,14 +92,14 @@ async function confirm(interaction: ChatInputCommandInteraction<'cached'>, chann
       time: CONFIRM_TIMEOUT_MS,
     });
   } catch {
-    await interaction.editReply({ embeds: [errorEmbed('Süre doldu, kanal sıfırlanmadı.')], components: [] }).catch(() => undefined);
+    await interaction.editReply({ embeds: [errorEmbed('Time is up; the channel was not reset.')], components: [] }).catch(() => undefined);
     return false;
   }
   if (click.customId === cancelId) {
-    await click.update({ embeds: [successEmbed('Kanal sıfırlanmadı.', 'İptal edildi')], components: [] });
+    await click.update({ embeds: [successEmbed('The channel was not reset.', 'Cancelled')], components: [] });
     return false;
   }
-  await click.update({ embeds: [brandEmbed(COLORS.warning).setDescription('⏳ Kanal sıfırlanıyor…')], components: [] });
+  await click.update({ embeds: [brandEmbed(COLORS.warning).setDescription('Resetting the channel…')], components: [] });
   return true;
 }
 
